@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart';
-import 'package:nabd_sdk/nabd_sdk.dart';
+import 'package:nabd_engage/nabd_engage.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();

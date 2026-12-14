@@ -3,7 +3,7 @@ import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
-import 'package:nabd_sdk/nabd_sdk.dart';
+import 'package:nabd_engage/nabd_engage.dart';
 
 /// Sends real data to the Firebase project and checks the server accepts it.
 void main() {

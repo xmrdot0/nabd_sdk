@@ -11,3 +11,4 @@ pubspec.lock
 **/Pods/
 **/ephemeral/
 example/integration_test/
+DEVELOPMENT.md

@@ -1,10 +1,10 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:nabd_sdk/nabd_sdk.dart';
-import 'package:nabd_sdk/src/backend/firestore_backend.dart';
-import 'package:nabd_sdk/src/backend/nabd_backend.dart';
-import 'package:nabd_sdk/src/core/nabd_client.dart';
-import 'package:nabd_sdk/src/core/record.dart';
-import 'package:nabd_sdk/src/core/storage.dart';
+import 'package:nabd_engage/nabd_engage.dart';
+import 'package:nabd_engage/src/backend/firestore_backend.dart';
+import 'package:nabd_engage/src/backend/nabd_backend.dart';
+import 'package:nabd_engage/src/core/nabd_client.dart';
+import 'package:nabd_engage/src/core/record.dart';
+import 'package:nabd_engage/src/core/storage.dart';
 
 class FakeBackend implements NabdBackend {
   final records = <NabdRecord>[];

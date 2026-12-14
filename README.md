@@ -1,60 +1,49 @@
-# nabd_sdk
+# nabd_engage
 
-Nabd customer engagement SDK for Flutter. **Phase 0 (hard-coded):** writes
-straight to Firestore. Android (minSdk 24) and iOS (15.0+) only.
+Customer engagement SDK for Flutter: identify your users and record what they
+do in your app.
+
+> **Early test version.** It sends data to a test backend. Don't send real
+> customer data. The package is proprietary: see the license.
+
+Supports Android (minSdk 24) and iOS (15.0+).
 
 ## Install
 
-From this private repository (your Git must be signed in to GitHub):
-
-```yaml
-dependencies:
-  nabd_sdk:
-    git:
-      url: https://github.com/xmrdot0/nabd_sdk.git
-      ref: v0.1.0
+```sh
+flutter pub add nabd_engage
 ```
-
-While changing the SDK and an app together, depend on the folder instead:
-`path: ../nabd_sdk`.
 
 ## Usage
 
 ```dart
-WidgetsFlutterBinding.ensureInitialized();
-await Nabd.init(accountId: 'ACC-123', token: 'sdk_test_...');
+import 'package:nabd_engage/nabd_engage.dart';
 
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  await Nabd.init(accountId: 'ACC-123', token: 'sdk_test_...');
+  runApp(const MyApp());
+}
+```
+
+```dart
+// On login or sign-up. "Identity" is your own ID for the user.
 Nabd.onUserLogin({'Identity': 'user_123', 'Name': 'Ahmed'});
+
 Nabd.logEvent('Product Viewed', {'id': 'SKU-88'});
+
+// On logout.
 Nabd.logout();
 ```
 
-## Layout
+Events recorded while offline are sent when the device is back online. The SDK
+never throws into your app. Problems are printed in debug builds.
 
-| Path | What it holds |
+## Limits
+
+| Item | Limit |
 |---|---|
-| `lib/src/nabd.dart` | Public API |
-| `lib/src/core/` | Identity and validation rules, no Firebase |
-| `lib/src/backend/` | Where records go. Fill in `firebase_config.dart` |
-| `firebase/firestore.rules` | Prototype security rules |
-| `dashboard/` | Admin dashboard (Flutter web) |
-| `example/` | Small app for trying the SDK |
-
-## Dashboard
-
-Live at <https://nabd-phase0.web.app>. To become an admin, create an account
-there, then add a document named after the ID it shows to the `admins`
-collection in the Firebase console.
-
-Publish a new version:
-
-```sh
-cd dashboard && flutter build web --output=../firebase/hosting
-cd ../firebase && firebase deploy --only hosting
-```
-
-## Test
-
-```sh
-flutter test
-```
+| Event name | 120 characters, no `.` or `:`, not starting with `$` |
+| Event properties | 50: strings (1,024 characters), numbers, booleans, dates |
+| Profile properties | 256, also lists of strings |
+| `Identity` | 200 characters |
