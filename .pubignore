@@ -1,0 +1,13 @@
+# Only the SDK belongs in the published package.
+# This file replaces .gitignore for publishing, so build output is listed too.
+dashboard/
+firebase/
+build/
+coverage/
+pubspec.lock
+*.iml
+*.log
+**/build/
+**/Pods/
+**/ephemeral/
+example/integration_test/

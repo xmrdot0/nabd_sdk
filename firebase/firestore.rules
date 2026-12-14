@@ -1,0 +1,147 @@
+// Phase 0 prototype. The SDK writes without signing in and never reads.
+// Admins, signed in to the dashboard, can read everything and change nothing.
+// Everything not listed here is denied, including all deletes.
+//
+// events/{32 hex}        create only
+//   accountId, type (event|login), name (events), ts, receivedAt, expireAt,
+//   anonId, identity (optional), profileId, props, device{os}, sdk{name,v}
+// profiles/{anonId | u_identity}
+//   accountId, identity, anonIds[], properties{}, lastSeen
+// identities/{u_identity}
+//   accountId, identity, anonIds[], updatedAt
+// anon/{anonId}
+//   accountId, identity, profileId, linkedAt
+// admins/{Firebase Auth uid}
+//   any fields. Added by hand in the console: no client can write here.
+//
+// Known limits: anyone who has the app's API key can write data as any user,
+// and values inside props and properties are not checked one by one.
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isAdmin() {
+      return request.auth != null
+        && exists(/databases/$(database)/documents/admins/$(request.auth.uid));
+    }
+
+    function isText(value, max) {
+      return value is string && value.size() > 0 && value.size() <= max;
+    }
+
+    function isAnonId(value) {
+      return value is string && value.matches('^a-[0-9a-f]{32}$');
+    }
+
+    function isUserKey(value) {
+      return isText(value, 1500) && value.matches('^u_.+');
+    }
+
+    function hasShape(required, optional) {
+      let keys = request.resource.data.keys();
+      return keys.hasAll(required)
+        && keys.hasOnly(required.concat(optional));
+    }
+
+    function hasValidAccount() {
+      return isText(request.resource.data.accountId, 64);
+    }
+
+    function keepsOwner() {
+      return !request.resource.data.diff(resource.data).affectedKeys()
+        .hasAny(['accountId', 'identity']);
+    }
+
+    function isValidEvent() {
+      let data = request.resource.data;
+      return hasShape(
+          ['accountId', 'type', 'ts', 'receivedAt', 'expireAt', 'anonId',
+           'profileId', 'props', 'device', 'sdk'],
+          ['name', 'identity'])
+        && hasValidAccount()
+        && data.type in ['event', 'login']
+        && (data.type != 'event' || isText(data.get('name', ''), 120))
+        && (data.type != 'login' || 'identity' in data)
+        && (!('identity' in data) || isText(data.identity, 200))
+        && data.ts is timestamp
+        && data.receivedAt == request.time
+        && data.expireAt is timestamp
+        && isAnonId(data.anonId)
+        && (('identity' in data)
+              ? isUserKey(data.profileId)
+              : data.profileId == data.anonId)
+        && data.props is map
+        && data.props.size() <= (data.type == 'login' ? 256 : 50)
+        && data.device.keys().hasOnly(['os'])
+        && isText(data.device.os, 32)
+        && data.sdk.keys().hasOnly(['name', 'v'])
+        && isText(data.sdk.name, 32)
+        && isText(data.sdk.v, 32);
+    }
+
+    function isValidProfile(profileId) {
+      let data = request.resource.data;
+      return hasShape(['accountId', 'lastSeen'],
+                      ['identity', 'anonIds', 'properties'])
+        && hasValidAccount()
+        && data.lastSeen == request.time
+        && (('identity' in data)
+              ? isUserKey(profileId) && isText(data.identity, 200)
+              : isAnonId(profileId))
+        && data.get('anonIds', []) is list
+        && data.get('anonIds', []).size() <= 500
+        && data.get('properties', {}) is map
+        && data.get('properties', {}).size() <= 256;
+    }
+
+    function isValidIdentity(key) {
+      let data = request.resource.data;
+      return hasShape(['accountId', 'identity', 'anonIds', 'updatedAt'], [])
+        && hasValidAccount()
+        && isUserKey(key)
+        && isText(data.identity, 200)
+        && data.anonIds is list
+        && data.anonIds.size() <= 500
+        && data.updatedAt == request.time;
+    }
+
+    function isValidAnonLink(anonId) {
+      let data = request.resource.data;
+      return hasShape(['accountId', 'identity', 'profileId', 'linkedAt'], [])
+        && hasValidAccount()
+        && isAnonId(anonId)
+        && isText(data.identity, 200)
+        && isUserKey(data.profileId)
+        && data.linkedAt == request.time;
+    }
+
+    // An account can check whether it is an admin, and nothing more.
+    match /admins/{uid} {
+      allow get: if request.auth != null && request.auth.uid == uid;
+    }
+
+    match /events/{eventId} {
+      allow read: if isAdmin();
+      allow create: if eventId.matches('^[0-9a-f]{32}$') && isValidEvent();
+    }
+
+    match /profiles/{profileId} {
+      allow read: if isAdmin();
+      allow create: if isValidProfile(profileId);
+      allow update: if isValidProfile(profileId) && keepsOwner();
+    }
+
+    match /identities/{key} {
+      allow read: if isAdmin();
+      allow create: if isValidIdentity(key);
+      allow update: if isValidIdentity(key) && keepsOwner();
+    }
+
+    // An anonymous ID can be linked to one user only.
+    match /anon/{anonId} {
+      allow read: if isAdmin();
+      allow create: if isValidAnonLink(anonId);
+      allow update: if isValidAnonLink(anonId) && keepsOwner();
+    }
+  }
+}
