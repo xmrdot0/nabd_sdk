@@ -5,13 +5,18 @@ straight to Firestore. Android (minSdk 24) and iOS (15.0+) only.
 
 ## Install
 
-Until it is published, depend on the folder:
+From this private repository (your Git must be signed in to GitHub):
 
 ```yaml
 dependencies:
   nabd_sdk:
-    path: ../nabd_sdk
+    git:
+      url: https://github.com/xmrdot0/nabd_sdk.git
+      ref: v0.1.0
 ```
+
+While changing the SDK and an app together, depend on the folder instead:
+`path: ../nabd_sdk`.
 
 ## Usage
 
