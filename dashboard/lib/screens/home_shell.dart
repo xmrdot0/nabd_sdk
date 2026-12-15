@@ -2,8 +2,11 @@ import 'package:flutter/material.dart';
 
 import '../data/admin_repository.dart';
 import '../data/models.dart';
+import 'campaigns_screen.dart';
+import 'config_screen.dart';
 import 'events_screen.dart';
 import 'overview_screen.dart';
+import 'segments_screen.dart';
 import 'user_screen.dart';
 import 'users_screen.dart';
 
@@ -65,6 +68,18 @@ class _HomeShellState extends State<HomeShell> {
                 icon: Icon(Icons.people),
                 label: Text('Users'),
               ),
+              NavigationRailDestination(
+                icon: Icon(Icons.filter_alt),
+                label: Text('Segments'),
+              ),
+              NavigationRailDestination(
+                icon: Icon(Icons.campaign),
+                label: Text('Campaigns'),
+              ),
+              NavigationRailDestination(
+                icon: Icon(Icons.tune),
+                label: Text('Settings'),
+              ),
             ],
           ),
           const VerticalDivider(width: 1),
@@ -106,11 +121,24 @@ class _HomeShellState extends State<HomeShell> {
                             projectNames: names,
                             onOpenUser: _openUser,
                           ),
-                          _ => UsersScreen(
+                          2 => UsersScreen(
                             repository: repository,
                             accountId: _accountId,
                             projectNames: names,
                             onOpenUser: _openUser,
+                          ),
+                          3 => SegmentsScreen(
+                            repository: repository,
+                            accountId: _accountId,
+                            onOpenUser: _openUser,
+                          ),
+                          4 => CampaignsScreen(
+                            repository: repository,
+                            accountId: _accountId,
+                          ),
+                          _ => ConfigScreen(
+                            repository: repository,
+                            accountId: _accountId,
                           ),
                         },
                       ),

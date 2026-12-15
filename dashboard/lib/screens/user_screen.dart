@@ -56,6 +56,8 @@ class _UserScreenState extends State<UserScreen> {
                 ),
                 Text('Last seen ${formatTime(profile.lastSeen)}'),
                 Text('Account ID ${profile.accountId ?? '—'}'),
+                if (profile.location case (:final lat, :final lng))
+                  Text('Location $lat, $lng'),
                 const SizedBox(height: 16),
                 Text('Properties', style: title),
                 if (profile.properties.isEmpty)
@@ -67,6 +69,22 @@ class _UserScreenState extends State<UserScreen> {
                   Text('Linked anonymous IDs', style: title),
                   for (final id in profile.anonIds) SelectableText(id),
                 ],
+                const SizedBox(height: 16),
+                Text('Devices', style: title),
+                if (profile.devices.isEmpty)
+                  const Text('Not reported yet')
+                else
+                  for (final device in profile.devices)
+                    Card(
+                      margin: const EdgeInsets.only(top: 8),
+                      child: Padding(
+                        padding: const EdgeInsets.all(12),
+                        child: KeyValues({
+                          ...device.profileRows,
+                          'last seen': device.lastSeen,
+                        }),
+                      ),
+                    ),
                 const SizedBox(height: 16),
                 Text('Activity', style: title),
                 StreamBuilder<List<EventItem>>(

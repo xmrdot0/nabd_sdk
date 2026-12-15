@@ -27,6 +27,7 @@ Stop and report if any of these fails.
 |---|---|
 | `flutter --version` | Dart 3.12.2 or later |
 | `firebase_core`, if used | 4.x or 5.x |
+| `device_info_plus`, `package_info_plus`, if used | 10 to 13, and 4 to 10 |
 | `cloud_firestore`, if used | 6.x or 7.x |
 | Android `minSdk` | 24 or later |
 | iOS deployment target | 15.0 or later |
@@ -128,8 +129,10 @@ example `Product Viewed`, `Added To Cart`, `Checkout Started`, `Order Placed`.
 - Log after the action succeeds, in the bloc, cubit, controller or use case.
   Never inside `build()`.
 - Name events in Title Case, the same way everywhere. Names are case-sensitive.
-- There are no automatic events, screen tracking, purchase method or push
-  notifications in this version.
+- The SDK records `App Launched` by itself. Everything else is explicit. Use
+  `recordChargedEvent` for purchases and `recordScreenView` for screens.
+  Push notifications are not in this version; `setPushToken` only stores the
+  token.
 
 | Item | Limit |
 |---|---|
@@ -140,6 +143,18 @@ example `Product Viewed`, `Added To Cart`, `Checkout Started`, `Order Placed`.
 | Profile fields | Same, plus lists of strings (100 items) |
 
 Anything outside the limits is dropped, not thrown.
+
+## Optional: messages from the dashboard
+
+Only when the owner asks for in-app messages, an inbox or feature flags.
+
+1. In `MaterialApp`, add `builder: (context, child) => Nabd.inAppHost(child!)`.
+   With `go_router` or `MaterialApp.router`, the same `builder` parameter works.
+2. Listen once to `Nabd.inAppActions` and route `action.url`: the dashboard's
+   button links are whatever the app understands, such as `/orders/12`.
+3. Flags: `await Nabd.setDefaultsMap({...})` after `init`, then
+   `Nabd.fetchAndActivate()`. Read with `Nabd.getFeatureFlag(key, default)`.
+4. Campaigns and settings are public to anyone with the app: no secrets.
 
 ## 7. Verify
 

@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:nabd_engage/nabd_engage.dart';
 import 'package:nabd_engage/src/backend/firestore_backend.dart';
 import 'package:nabd_engage/src/backend/nabd_backend.dart';
+import 'package:nabd_engage/src/core/device_info.dart';
 import 'package:nabd_engage/src/core/nabd_client.dart';
 import 'package:nabd_engage/src/core/record.dart';
 import 'package:nabd_engage/src/core/storage.dart';
@@ -11,6 +12,11 @@ class FakeBackend implements NabdBackend {
 
   @override
   void send(NabdRecord record) => records.add(record);
+
+  bool? offline;
+
+  @override
+  void setOffline(bool offline) => this.offline = offline;
 }
 
 class MemoryStorage implements NabdStorage {
@@ -29,7 +35,22 @@ void main() {
   late MemoryStorage storage;
   late NabdClient client;
 
-  NabdClient newClient() => NabdClient(backend: backend, storage: storage);
+  const phone = NabdDeviceInfo(
+    os: 'android',
+    osVersion: '15',
+    model: 'SM-S921B',
+    brand: 'samsung',
+    isPhysical: true,
+    language: 'ar-SA',
+    timezoneName: '+03',
+    timezoneOffsetMinutes: 180,
+    appVersion: '2.4.0',
+    appBuild: '240',
+    appId: 'com.example.app',
+  );
+
+  NabdClient newClient() =>
+      NabdClient(backend: backend, storage: storage, device: phone);
 
   setUp(() {
     backend = FakeBackend();
@@ -90,6 +111,29 @@ void main() {
 
       expect(backend.records, isEmpty);
       expect(client.identity, isNull);
+    });
+  });
+
+  group('device', () {
+    test('every record carries the device and app details', () {
+      client.logEvent('Product Viewed');
+      client.onUserLogin({'Identity': 'user_1'});
+
+      for (final record in backend.records) {
+        expect(record.device, same(phone));
+        expect(record.deviceId, client.deviceId);
+      }
+    });
+
+    test('the device ID survives restarts, logout and account switches', () {
+      final id = client.deviceId;
+      client.onUserLogin({'Identity': 'user_1'});
+      client.onUserLogin({'Identity': 'user_2'});
+      client.logout();
+
+      expect(client.deviceId, id);
+      expect(newClient().deviceId, id);
+      expect(id, startsWith('d-'));
     });
   });
 
@@ -163,6 +207,49 @@ void main() {
         'profiles/${client.anonId}',
       ]);
       expect(writes().first.data, isNot(contains('identity')));
+    });
+
+    test(
+      'the device and app details are stored with the event and profile',
+      () {
+        client.logEvent('Product Viewed');
+        final [event, profile] = writes();
+
+        expect(event.data['device'], {
+          'id': client.deviceId,
+          'os': 'android',
+          'osv': '15',
+          'model': 'SM-S921B',
+          'brand': 'samsung',
+          'physical': true,
+          'lang': 'ar-SA',
+          'tz': '+03',
+          'tzOffset': 180,
+        });
+        expect(event.data['app'], {
+          'v': '2.4.0',
+          'build': '240',
+          'id': 'com.example.app',
+        });
+        final devices = profile.data['devices'] as Map;
+        expect(devices.keys, [client.deviceId]);
+        expect((devices[client.deviceId] as Map)['model'], 'SM-S921B');
+      },
+    );
+
+    test('details that could not be read are left out', () {
+      final bare = NabdClient(
+        backend: backend,
+        storage: storage,
+        device: const NabdDeviceInfo(os: 'iOS'),
+      )..logEvent('Product Viewed');
+      final [event, _] = FirestoreBackend.writesFor(
+        backend.records.last,
+        accountId: 'ACC',
+      );
+
+      expect(event.data['device'], {'id': bare.deviceId, 'os': 'iOS'});
+      expect(event.data, isNot(contains('app')));
     });
 
     test('a login also links the anonymous ID to the user', () {

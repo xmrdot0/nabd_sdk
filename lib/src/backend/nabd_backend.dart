@@ -4,4 +4,7 @@ import '../core/record.dart';
 abstract interface class NabdBackend {
   /// Hands over a record without waiting for the network.
   void send(NabdRecord record);
+
+  /// While offline, records are kept on the device and sent once back online.
+  void setOffline(bool offline);
 }

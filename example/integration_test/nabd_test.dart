@@ -25,6 +25,39 @@ void main() {
     await Nabd.logout();
     await Nabd.logEvent('Smoke Test Finished');
 
+    // Tier 1: everything below changes the profile or adds special events.
+    await Nabd.onUserLogin({'Identity': 'tier1_smoke_user', 'Name': 'Tier1'});
+    await Nabd.recordScreenView('Cart');
+    await Nabd.recordChargedEvent(
+      {'Amount': 50.5, 'Currency': 'SAR'},
+      [
+        {'name': 'Shirt', 'qty': 2},
+        {'name': 'Cap', 'qty': 1},
+      ],
+    );
+    await Nabd.profileSet({'Plan': 'free', 'Old': 'x'});
+    await Nabd.profileRemoveValueForKey('Old');
+    await Nabd.profileIncrementValue('Points', 5);
+    await Nabd.profileIncrementValue('Points', 5);
+    await Nabd.profileDecrementValue('Points', 3);
+    await Nabd.profileAddMultiValues('Tags', ['a', 'b', 'c']);
+    await Nabd.profileRemoveMultiValue('Tags', 'a');
+    await Nabd.profileSetMultiValues('Fav', ['x', 'y']);
+    await Nabd.setLocation(24.7136, 46.6753);
+    await Nabd.setPushToken('smoke-test-token');
+    await Nabd.pushInstallReferrer(
+      source: 'smoke',
+      medium: 'test',
+      campaign: 'tier1',
+    );
+    await Nabd.setOffline(true);
+    await Nabd.recordEvent('Recorded While Offline');
+    await Nabd.setOffline(false);
+    expect(await Nabd.getEventCount('Recorded While Offline'), 1);
+    expect(await Nabd.getAppLaunchCount(), greaterThan(0));
+    expect(await Nabd.profileGetProperty('Points'), 7);
+    await Nabd.logout();
+
     // Completes once the server has answered every pending write.
     final firestore = FirebaseFirestore.instanceFor(app: Firebase.app('nabd'));
     await firestore.waitForPendingWrites().timeout(const Duration(seconds: 60));

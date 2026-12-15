@@ -1,6 +1,12 @@
 import 'log.dart';
 
 const maxNameLength = 120;
+
+/// Names the SDK uses for events it makes itself.
+const appLaunchedEventName = 'App Launched';
+const screenViewedEventName = 'Screen Viewed';
+const chargedEventName = 'Charged';
+const utmVisitedEventName = 'UTM Visited';
 const maxStringLength = 1024;
 const maxEventProperties = 50;
 const maxProfileProperties = 256;
@@ -64,3 +70,27 @@ Object? _cleanValue(Object? value, {required bool allowLists}) {
     _ => null,
   };
 }
+
+const maxChargedItems = 50;
+const maxItemProperties = 20;
+const maxPushTokenLength = 512;
+
+/// The items of a charged event. Anything that is not a map is dropped.
+List<Map<String, Object>> cleanItems(List<Map<String, Object?>> items) => [
+  for (final item in items.take(maxChargedItems))
+    cleanProperties(item, maxCount: maxItemProperties),
+];
+
+/// Strings for a list property, or null when any of them cannot be used.
+List<String>? cleanStringList(List<Object?> values) {
+  if (values.isEmpty ||
+      values.length > _maxListItems ||
+      !values.every(
+        (e) => e is String && e.isNotEmpty && e.length <= _maxListItemLength,
+      )) {
+    return null;
+  }
+  return List<String>.from(values);
+}
+
+bool isValidPropertyKey(String key) => _isValidKey(key);

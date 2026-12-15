@@ -128,6 +128,103 @@ class FirestoreAdminRepository implements AdminRepository {
     });
   }
 
+  // ---- Published to the SDK
+
+  @override
+  Stream<List<CampaignItem>> watchCampaigns(String accountId) {
+    // Sorted here, so that no extra index is needed.
+    return _db
+        .collection('campaigns')
+        .where('accountId', isEqualTo: accountId)
+        .snapshots()
+        .map((snapshot) {
+          final all = [
+            for (final doc in snapshot.docs)
+              CampaignItem.fromMap(doc.id, _plain(doc.data())),
+          ];
+          final epoch = DateTime.fromMillisecondsSinceEpoch(0);
+          all.sort(
+            (a, b) => (b.createdAt ?? epoch).compareTo(a.createdAt ?? epoch),
+          );
+          return all;
+        });
+  }
+
+  @override
+  Future<void> saveCampaign(CampaignItem campaign) async {
+    final data = <String, Object?>{
+      ...campaign.toMap(),
+      'updatedAt': FieldValue.serverTimestamp(),
+      if (campaign.startAt != null)
+        'startAt': Timestamp.fromDate(campaign.startAt!),
+      if (campaign.endAt != null) 'endAt': Timestamp.fromDate(campaign.endAt!),
+    };
+    final collection = _db.collection('campaigns');
+    final id = campaign.id;
+    if (id == null) {
+      await collection.add({...data, 'createdAt': Timestamp.now()});
+    } else {
+      // Replaces the document, so that cleared options are really removed.
+      await collection.doc(id).set({
+        ...data,
+        'createdAt': Timestamp.fromDate(campaign.createdAt!),
+      });
+    }
+  }
+
+  @override
+  Future<void> setCampaignStatus(String id, String status) => _db
+      .doc('campaigns/$id')
+      .update({'status': status, 'updatedAt': FieldValue.serverTimestamp()});
+
+  @override
+  Future<void> deleteCampaign(String id) => _db.doc('campaigns/$id').delete();
+
+  @override
+  Future<CampaignStats> campaignStats(
+    String accountId,
+    String campaignId,
+  ) async {
+    Future<int> count(String event) async {
+      final snapshot = await _events
+          .where('accountId', isEqualTo: accountId)
+          .where('name', isEqualTo: event)
+          .orderBy('ts', descending: true)
+          .limit(500)
+          .get();
+      return snapshot.docs
+          .where((d) => asMap(d.data()['props'])['campaignId'] == campaignId)
+          .length;
+    }
+
+    final [viewed, clicked, dismissed] = await Future.wait([
+      count('Notification Viewed'),
+      count('Notification Clicked'),
+      count('Notification Dismissed'),
+    ]);
+    return CampaignStats(
+      viewed: viewed,
+      clicked: clicked,
+      dismissed: dismissed,
+    );
+  }
+
+  @override
+  Future<ConfigItem> loadConfig(String accountId) async {
+    final doc = await _db.doc('config/$accountId').get();
+    final data = doc.data();
+    return data == null ? const ConfigItem() : ConfigItem.fromMap(_plain(data));
+  }
+
+  @override
+  Future<void> saveConfig(String accountId, ConfigItem config) =>
+      _db.doc('config/$accountId').set({
+        'accountId': accountId,
+        'values': config.values,
+        'experiments': config.experiments,
+        'updatedAt': FieldValue.serverTimestamp(),
+      });
+
   Stream<List<EventItem>> _asEvents(Query<Map<String, dynamic>> query) {
     return query.snapshots().map(
       (snapshot) => [

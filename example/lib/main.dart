@@ -12,7 +12,11 @@ class ExampleApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return const MaterialApp(home: HomeScreen());
+    return MaterialApp(
+      // Shows in-app messages from the dashboard over every screen.
+      builder: (context, child) => Nabd.inAppHost(child!),
+      home: const HomeScreen(),
+    );
   }
 }
 
@@ -43,6 +47,19 @@ class HomeScreen extends StatelessWidget {
             const OutlinedButton(
               onPressed: Nabd.logout,
               child: Text('Log out'),
+            ),
+            OutlinedButton(
+              onPressed: () => Nabd.recordChargedEvent(
+                {'Amount': 50.5, 'Currency': 'SAR'},
+                [
+                  {'name': 'Shirt', 'qty': 2},
+                ],
+              ),
+              child: const Text('Charged event'),
+            ),
+            OutlinedButton(
+              onPressed: () => Nabd.showInbox(context),
+              child: const Text('Open inbox'),
             ),
           ],
         ),

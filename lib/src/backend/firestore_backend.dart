@@ -6,6 +6,7 @@ import 'package:cloud_firestore_platform_interface/src/method_channel/method_cha
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/foundation.dart';
 
+import '../core/device_info.dart';
 import '../core/log.dart';
 import '../core/record.dart';
 import 'nabd_backend.dart';
@@ -13,7 +14,7 @@ import 'nabd_backend.dart';
 /// One document to write. Writes always merge into what is there.
 typedef NabdWrite = ({String path, Map<String, Object?> data});
 
-const _sdkVersion = '0.1.0';
+const _sdkVersion = '0.1.1';
 const _eventLifetime = Duration(days: 90);
 
 /// Writes straight to Firestore. The SDK never reads: the security rules deny
@@ -59,6 +60,9 @@ class FirestoreBackend implements NabdBackend {
   final FirebaseFirestore _firestore;
   final String accountId;
 
+  /// For reading what the dashboard publishes. Records go through [send].
+  FirebaseFirestore get firestore => _firestore;
+
   @override
   void send(NabdRecord record) {
     final batch = _firestore.batch();
@@ -76,6 +80,62 @@ class FirestoreBackend implements NabdBackend {
     });
   }
 
+  @override
+  void setOffline(bool offline) {
+    final result = offline
+        ? _firestore.disableNetwork()
+        : _firestore.enableNetwork();
+    result.catchError((Object error) {
+      nabdLog('Could not change offline mode: $error');
+    });
+  }
+
+  static Map<String, Object> _deviceFields(NabdRecord record) {
+    final device = record.device;
+    return {
+      'id': record.deviceId,
+      'os': device.os,
+      'osv': ?device.osVersion,
+      'model': ?device.model,
+      'brand': ?device.brand,
+      'physical': ?device.isPhysical,
+      'lang': ?device.language,
+      'tz': ?device.timezoneName,
+      'tzOffset': ?device.timezoneOffsetMinutes,
+    };
+  }
+
+  static Map<String, Object> _appFields(NabdDeviceInfo device) => {
+    'v': ?device.appVersion,
+    'build': ?device.appBuild,
+    'id': ?device.appId,
+  };
+
+  static Map<String, Object>? _locationField(NabdRecord record) {
+    final location = record.location;
+    return location == null ? null : {'lat': location.lat, 'lng': location.lng};
+  }
+
+  /// `properties` for the profile: plain values, and the operations that need
+  /// Firestore to apply them to what is already stored.
+  static Map<String, Object> _propertyChanges(NabdRecord record) {
+    final changes = <String, Object>{...record.props};
+    for (final NabdProfileOp(:kind, :key, :value) in record.profileOps) {
+      changes[key] = switch (kind) {
+        NabdProfileOpKind.remove => FieldValue.delete(),
+        NabdProfileOpKind.replaceList => value! as List<String>,
+        NabdProfileOpKind.addToList => FieldValue.arrayUnion(
+          value! as List<String>,
+        ),
+        NabdProfileOpKind.removeFromList => FieldValue.arrayRemove(
+          value! as List<String>,
+        ),
+        NabdProfileOpKind.increment => FieldValue.increment(value! as num),
+      };
+    }
+    return changes.isEmpty ? const {} : {'properties': changes};
+  }
+
   /// Turns a record into documents. Pure, so it can be tested on its own.
   @visibleForTesting
   static List<NabdWrite> writesFor(
@@ -89,25 +149,31 @@ class FirestoreBackend implements NabdBackend {
         : 'u_${Uri.encodeComponent(identity)}';
     final profileId = userKey ?? record.anonId;
     final isLogin = record.type == NabdRecordType.login;
+    final isProfileChange = record.type == NabdRecordType.profile;
 
     return [
-      (
-        path: 'events/${record.id}',
-        data: {
-          'accountId': accountId,
-          'type': record.type.name,
-          if (record.name != null) 'name': record.name,
-          'ts': Timestamp.fromDate(record.ts),
-          'receivedAt': FieldValue.serverTimestamp(),
-          'expireAt': Timestamp.fromDate(record.ts.add(_eventLifetime)),
-          'anonId': record.anonId,
-          'identity': ?identity,
-          'profileId': profileId,
-          'props': record.props,
-          'device': {'os': kIsWeb ? 'web' : defaultTargetPlatform.name},
-          'sdk': {'name': 'flutter', 'v': _sdkVersion},
-        },
-      ),
+      if (!isProfileChange)
+        (
+          path: 'events/${record.id}',
+          data: {
+            'accountId': accountId,
+            'type': record.type.name,
+            if (record.name != null) 'name': record.name,
+            'ts': Timestamp.fromDate(record.ts),
+            'receivedAt': FieldValue.serverTimestamp(),
+            'expireAt': Timestamp.fromDate(record.ts.add(_eventLifetime)),
+            'anonId': record.anonId,
+            'identity': ?identity,
+            'profileId': profileId,
+            'props': record.props,
+            'device': _deviceFields(record),
+            if (_appFields(record.device).isNotEmpty)
+              'app': _appFields(record.device),
+            'items': ?record.items,
+            'session': ?record.session,
+            'sdk': {'name': 'flutter', 'v': _sdkVersion},
+          },
+        ),
       (
         path: 'profiles/$profileId',
         data: {
@@ -115,7 +181,17 @@ class FirestoreBackend implements NabdBackend {
           'identity': ?identity,
           if (isLogin) 'anonIds': FieldValue.arrayUnion([record.anonId]),
           // Left out when empty: merging an empty map would erase the field.
-          if (isLogin && record.props.isNotEmpty) 'properties': record.props,
+          if (isLogin || isProfileChange) ..._propertyChanges(record),
+          'location': ?_locationField(record),
+          // One entry per phone, so a user on two phones keeps two.
+          'devices': {
+            record.deviceId: {
+              ..._deviceFields(record),
+              'app': _appFields(record.device),
+              'pushToken': ?record.pushToken,
+              'lastSeen': FieldValue.serverTimestamp(),
+            },
+          },
           'lastSeen': FieldValue.serverTimestamp(),
         },
       ),

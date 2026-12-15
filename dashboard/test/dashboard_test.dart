@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nabd_dashboard/data/admin_repository.dart';
 import 'package:nabd_dashboard/data/models.dart';
+import 'package:nabd_dashboard/data/rules.dart';
 import 'package:nabd_dashboard/screens/auth_gate.dart';
 
 class FakeRepository implements AdminRepository {
@@ -16,6 +17,17 @@ class FakeRepository implements AdminRepository {
     identity: 'user_1',
     properties: {'Name': 'Ahmed'},
     anonIds: ['a-1'],
+    devices: [
+      DeviceDetails(
+        id: 'd-1',
+        os: 'android',
+        osVersion: '15',
+        model: 'SM-S921B',
+        brand: 'samsung',
+        appVersion: '2.4.0',
+        appBuild: '240',
+      ),
+    ],
   );
   static const event = EventItem(
     id: 'e1',
@@ -26,6 +38,13 @@ class FakeRepository implements AdminRepository {
     profileId: 'u_user_1',
     anonId: 'a-1',
     props: {'id': 'SKU-88'},
+    device: DeviceDetails(
+      os: 'android',
+      osVersion: '15',
+      model: 'SM-S921B',
+      brand: 'samsung',
+      timezoneOffsetMinutes: 180,
+    ),
   );
 
   @override
@@ -76,6 +95,47 @@ class FakeRepository implements AdminRepository {
 
   @override
   Stream<ProfileItem?> watchProfile(String id) => Stream.value(profile);
+
+  final campaigns = <CampaignItem>[
+    CampaignItem(
+      id: 'c1',
+      accountId: 'ACC-SHOP',
+      name: 'Welcome offer',
+      status: 'draft',
+      title: '10% off',
+      body: 'Your first order',
+      triggerEvent: 'Checkout Started',
+    ),
+  ];
+  final saved = <CampaignItem>[];
+  final statuses = <String, String>{};
+  ConfigItem? savedConfig;
+
+  @override
+  Stream<List<CampaignItem>> watchCampaigns(String accountId) =>
+      Stream.value(campaigns);
+
+  @override
+  Future<void> saveCampaign(CampaignItem campaign) async => saved.add(campaign);
+
+  @override
+  Future<void> setCampaignStatus(String id, String status) async =>
+      statuses[id] = status;
+
+  @override
+  Future<void> deleteCampaign(String id) async {}
+
+  @override
+  Future<CampaignStats> campaignStats(String accountId, String id) async =>
+      const CampaignStats(viewed: 40, clicked: 10, dismissed: 5);
+
+  @override
+  Future<ConfigItem> loadConfig(String accountId) async =>
+      const ConfigItem(values: {'Banner': 'on', 'Limit': 3});
+
+  @override
+  Future<void> saveConfig(String accountId, ConfigItem config) async =>
+      savedConfig = config;
 }
 
 void main() {
@@ -110,6 +170,9 @@ void main() {
     await tester.tap(find.text('Product Viewed'));
     await tester.pumpAndSettle();
     expect(find.text('SKU-88'), findsOneWidget);
+    expect(find.text('samsung SM-S921B'), findsOneWidget);
+    expect(find.text('android 15'), findsWidgets);
+    expect(find.text('UTC+03:00'), findsOneWidget);
 
     await tester.enterText(
       find.widgetWithText(TextField, 'Exact event name, then Enter'),
@@ -132,6 +195,8 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Ahmed'), findsOneWidget);
+    expect(find.text('Devices'), findsOneWidget);
+    expect(find.text('2.4.0 (240)'), findsOneWidget);
     expect(repository.askedFor.single, ['u_user_1', 'a-1']);
   });
 
@@ -150,6 +215,179 @@ void main() {
     expect(find.text('No events yet.'), findsOneWidget);
   });
 
+  testWidgets('campaigns list with stats, and go live', (tester) async {
+    final repository = FakeRepository();
+    await open(tester, repository);
+    await tester.tap(find.byType(DropdownMenu<String>));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Shop app').last);
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Campaigns'));
+    await tester.pumpAndSettle();
+    expect(find.text('Welcome offer'), findsOneWidget);
+    expect(find.textContaining('on "Checkout Started"'), findsOneWidget);
+
+    await tester.tap(find.text('Welcome offer'));
+    await tester.pumpAndSettle();
+    expect(
+      find.textContaining('Viewed 40 · clicked 10 (25.0%)'),
+      findsOneWidget,
+    );
+
+    await tester.tap(find.text('Go live'));
+    expect(repository.statuses, {'c1': 'live'});
+  });
+
+  testWidgets('campaigns ask for a project first', (tester) async {
+    await open(tester, FakeRepository());
+    await tester.tap(find.text('Campaigns'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Pick a project'), findsOneWidget);
+  });
+
+  testWidgets('a new campaign is validated and saved as a draft', (
+    tester,
+  ) async {
+    final repository = FakeRepository();
+    await open(tester, repository);
+    await tester.tap(find.byType(DropdownMenu<String>));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Shop app').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Campaigns'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('New campaign'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+    expect(find.text('Give the campaign a name.'), findsOneWidget);
+    expect(repository.saved, isEmpty);
+
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Name (only you see it)'),
+      'Promo',
+    );
+    await tester.enterText(find.widgetWithText(TextField, 'Title'), 'Hello');
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+
+    final campaign = repository.saved.single;
+    expect(campaign.name, 'Promo');
+    expect(campaign.status, 'draft');
+    expect(campaign.accountId, 'ACC-SHOP');
+    expect(campaign.maxViews, 1);
+  });
+
+  testWidgets('settings are saved with typed values', (tester) async {
+    final repository = FakeRepository();
+    await open(tester, repository);
+    await tester.tap(find.byType(DropdownMenu<String>));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Shop app').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Settings'));
+    await tester.pumpAndSettle();
+    expect(find.text('Banner'), findsOneWidget);
+
+    await tester.scrollUntilVisible(
+      find.text('Save and publish'),
+      300,
+      scrollable: find
+          .descendant(
+            of: find.byType(ListView),
+            matching: find.byType(Scrollable),
+          )
+          .first,
+    );
+    await tester.tap(find.text('Save and publish'));
+    await tester.pumpAndSettle();
+    expect(repository.savedConfig!.values, {'Banner': 'on', 'Limit': 3});
+  });
+
+  testWidgets('a segment counts the users who match', (tester) async {
+    await open(tester, FakeRepository());
+    await tester.tap(find.byType(DropdownMenu<String>));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Shop app').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Segments'));
+    await tester.pumpAndSettle();
+    expect(find.text('1 of 1 users match'), findsOneWidget);
+
+    await tester.tap(find.text('Add condition'));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Field'),
+      'profile.Name',
+    );
+    await tester.enterText(find.widgetWithText(TextField, 'Value'), 'Sara');
+    await tester.pumpAndSettle();
+    expect(find.text('0 of 1 users match'), findsOneWidget);
+
+    await tester.enterText(find.widgetWithText(TextField, 'Value'), 'Ahmed');
+    await tester.pumpAndSettle();
+    expect(find.text('1 of 1 users match'), findsOneWidget);
+  });
+
+  test('rules behave like the SDK', () {
+    Object? lookup(String f) => {'profile.Plan': 'free', 'profile.N': 12}[f];
+    bool run(String field, String op, [Object? value]) => RuleSet(
+      conditions: [RuleCondition(field: field, op: op, value: value)],
+    ).matches(lookup);
+
+    expect(const RuleSet().matches(lookup), isTrue);
+    expect(run('profile.Plan', 'eq', 'free'), isTrue);
+    expect(run('profile.N', 'gt', 10), isTrue);
+    expect(run('profile.N', 'eq', '12'), isTrue);
+    expect(run('profile.Plan', 'in', ['pro', 'free']), isTrue);
+    expect(run('profile.X', 'notExists'), isTrue);
+    expect(run('profile.Plan', 'bogus', 1), isFalse);
+    expect(run('', 'eq', 1), isFalse);
+    expect(parseRuleValue('a, 2, true', 'in'), ['a', 2, true]);
+  });
+
+  test('a campaign survives being saved and loaded', () {
+    final original = CampaignItem(
+      accountId: 'A',
+      name: 'N',
+      type: 'inapp',
+      status: 'live',
+      title: 'T',
+      body: 'B',
+      imageUrl: 'https://x.com/a.png',
+      layout: 'banner',
+      buttons: [(label: 'Go', url: 'https://x.com')],
+      triggerEvent: 'Buy',
+      rules: RuleSet(
+        matchAny: true,
+        conditions: [RuleCondition(field: 'visits', op: 'gt', value: 2)],
+      ),
+      maxViews: 0,
+      priority: 3,
+      data: {'k': 'v'},
+    );
+    final loaded = CampaignItem.fromMap('id1', original.toMap());
+
+    expect(loaded.toMap(), original.toMap());
+    expect(loaded.rules.matchAny, isTrue);
+    expect(loaded.buttons.single.label, 'Go');
+  });
+
+  test('a broken campaign document does not crash the dashboard', () {
+    final c = CampaignItem.fromMap('x', {
+      'name': 5,
+      'content': 'x',
+      'where': 'x',
+      'maxViews': 'many',
+      'trigger': 3,
+    });
+    expect(c.name, 'x');
+    expect(c.rules.isEmpty, isTrue);
+    expect(c.maxViews, 1);
+  });
+
   test('unnamed account IDs from the data are still listed', () {
     final projects = mergeProjects(
       {'ACC-A': 'Zeta', 'ACC-B': null},
@@ -159,17 +397,100 @@ void main() {
     expect(projects.map((p) => p.name), ['ACC-B', 'ACC-C', 'Zeta']);
   });
 
+  test('device details are read from the event and its app map', () {
+    final event = EventItem.fromMap('x', {
+      'device': {
+        'id': 'd-1',
+        'os': 'iOS',
+        'osv': '18.2',
+        'model': 'iPhone17,1',
+        'brand': 'Apple',
+        'physical': false,
+        'lang': 'ar-EG',
+        'tz': 'EET',
+        'tzOffset': -90,
+      },
+      'app': {'v': '1.0.0', 'build': '7', 'id': 'com.example'},
+    });
+
+    expect(event.device.osLabel, 'iOS 18.2');
+    expect(event.device.modelLabel, 'Apple iPhone17,1');
+    expect(event.device.appLabel, '1.0.0 (7)');
+    expect(event.device.utcOffsetLabel, 'UTC-01:30');
+    expect(event.device.rows['physical'], 'emulator');
+  });
+
+  test('charged events show their items, profiles their push state', () {
+    final event = EventItem.fromMap('x', {
+      'items': [
+        {'name': 'Shirt', 'qty': 2},
+        'junk',
+      ],
+      'session': 's-1',
+    });
+    final profile = ProfileItem.fromMap('p', {
+      'location': {'lat': 24.7, 'lng': 46.7},
+      'devices': {
+        'd-1': {'os': 'iOS', 'pushToken': 'tok'},
+        'd-2': {'os': 'android'},
+      },
+    });
+
+    expect(event.items, [
+      {'name': 'Shirt', 'qty': 2},
+    ]);
+    expect(event.session, 's-1');
+    expect(profile.location, (lat: 24.7, lng: 46.7));
+    final rows = {for (final d in profile.devices) d.id: d.profileRows['push']};
+    expect(rows, {'d-1': 'registered', 'd-2': 'no token'});
+    expect(event.device.rows, isNot(contains('push')));
+  });
+
+  test('events from SDK 0.1.0 only know the OS', () {
+    final event = EventItem.fromMap('x', {
+      'device': {'os': 'iOS'},
+    });
+
+    expect(event.device.summary, 'iOS');
+    expect(event.device.rows, {'os': 'iOS'});
+  });
+
+  test('a profile lists its devices, newest first, skipping bad entries', () {
+    final profile = ProfileItem.fromMap('p', {
+      'devices': {
+        'old': {'os': 'android', 'lastSeen': DateTime(2026, 1, 1)},
+        'new': {'os': 'iOS', 'lastSeen': DateTime(2026, 6, 1)},
+        'bad': 'x',
+      },
+    });
+
+    expect(profile.devices.map((d) => d.id), ['new', 'old']);
+  });
+
   test('badly typed data does not crash the models', () {
     final event = EventItem.fromMap('x', {
       'name': 5,
       'props': 'no',
       'ts': 'no',
     });
-    final profile = ProfileItem.fromMap('p', {'anonIds': 'no', 'identity': 1});
+    final profile = ProfileItem.fromMap('p', {
+      'anonIds': 'no',
+      'identity': 1,
+      'devices': [1],
+      'location': 'x',
+    });
+    final odd = EventItem.fromMap('y', {
+      'device': {'os': 5, 'model': [], 'physical': 'yes', 'tzOffset': '3'},
+      'app': 'x',
+    });
 
     expect(event.name, isNull);
     expect(event.props, isEmpty);
     expect(profile.anonIds, isEmpty);
     expect(profile.title, 'p');
+    expect(profile.devices, isEmpty);
+    expect(profile.location, isNull);
+    expect(odd.device.rows, isEmpty);
+    expect(odd.device.summary, '?');
   });
 }

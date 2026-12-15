@@ -107,7 +107,7 @@ class EventTile extends StatelessWidget {
         [
           ?projectName,
           event.identity ?? 'anonymous',
-          event.os ?? '?',
+          event.device.summary,
           formatTime(event.ts),
         ].join(' · '),
       ),
@@ -117,6 +117,12 @@ class EventTile extends StatelessWidget {
         KeyValues({
           for (final MapEntry(:key, :value) in event.props.entries)
             'props.$key': value,
+          ...event.device.rows,
+          for (var i = 0; i < event.items.length; i++)
+            'item ${i + 1}': event.items[i].entries
+                .map((e) => '${e.key}: ${formatValue(e.value)}')
+                .join(', '),
+          if (event.session != null) 'session': event.session,
           'identity': event.identity ?? '—',
           'anonId': event.anonId,
           'eventId': event.id,

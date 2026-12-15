@@ -2,6 +2,127 @@
 /// so nothing here assumes a field exists or has the right type.
 library;
 
+import 'rules.dart';
+
+/// A phone, as the SDK reported it. Every field can be missing: events from
+/// SDK 0.1.0 only carry [os].
+class DeviceDetails {
+  const DeviceDetails({
+    this.id,
+    this.os,
+    this.osVersion,
+    this.model,
+    this.brand,
+    this.isPhysical,
+    this.language,
+    this.timezone,
+    this.timezoneOffsetMinutes,
+    this.appVersion,
+    this.appBuild,
+    this.appId,
+    this.hasPushToken = false,
+    this.lastSeen,
+  });
+
+  factory DeviceDetails.fromMap(Map<String, dynamic> device, [Object? app]) {
+    final appMap = asMap(app ?? device['app']);
+    final offset = device['tzOffset'];
+    final physical = device['physical'];
+    return DeviceDetails(
+      id: asText(device['id']),
+      os: asText(device['os']),
+      osVersion: asText(device['osv']),
+      model: asText(device['model']),
+      brand: asText(device['brand']),
+      isPhysical: physical is bool ? physical : null,
+      language: asText(device['lang']),
+      timezone: asText(device['tz']),
+      timezoneOffsetMinutes: offset is int ? offset : null,
+      appVersion: asText(appMap['v']),
+      appBuild: asText(appMap['build']),
+      appId: asText(appMap['id']),
+      hasPushToken: asText(device['pushToken']) != null,
+      lastSeen: asDate(device['lastSeen']),
+    );
+  }
+
+  final String? id;
+  final String? os;
+  final String? osVersion;
+  final String? model;
+  final String? brand;
+  final bool? isPhysical;
+  final String? language;
+  final String? timezone;
+  final int? timezoneOffsetMinutes;
+  final String? appVersion;
+  final String? appBuild;
+  final String? appId;
+  final bool hasPushToken;
+  final DateTime? lastSeen;
+
+  /// "Android 15", or just "iOS" when the version is unknown.
+  String? get osLabel {
+    final name = os;
+    if (name == null) return null;
+    final version = osVersion;
+    return version == null ? name : '$name $version';
+  }
+
+  /// "samsung SM-S921B", without repeating the brand when the model has it.
+  String? get modelLabel {
+    final m = model;
+    final b = brand;
+    if (m == null) return b;
+    if (b == null || m.toLowerCase().contains(b.toLowerCase())) return m;
+    return '$b $m';
+  }
+
+  /// "2.4.0 (240)".
+  String? get appLabel {
+    final v = appVersion;
+    if (v == null) return null;
+    final build = appBuild;
+    return build == null ? v : '$v ($build)';
+  }
+
+  /// "UTC+03:00", computed from the offset the phone reported.
+  String? get utcOffsetLabel {
+    final minutes = timezoneOffsetMinutes;
+    if (minutes == null) return null;
+    final abs = minutes.abs();
+    String two(int n) => n.toString().padLeft(2, '0');
+    return 'UTC${minutes < 0 ? '-' : '+'}${two(abs ~/ 60)}:${two(abs % 60)}';
+  }
+
+  /// Label and value rows for display. Missing details are left out.
+  Map<String, Object?> get rows => {
+    if (modelLabel != null) 'device': modelLabel,
+    if (osLabel != null) 'os': osLabel,
+    if (isPhysical != null)
+      'physical': isPhysical! ? 'real device' : 'emulator',
+    if (appLabel != null) 'app version': appLabel,
+    if (appId != null) 'app id': appId,
+    if (language != null) 'language': language,
+    if (utcOffsetLabel != null)
+      'time zone': timezone == null
+          ? utcOffsetLabel
+          : '$utcOffsetLabel ($timezone)',
+    if (id != null) 'device id': id,
+  };
+
+  /// Profile devices only: events never carry the token.
+  Map<String, Object?> get profileRows => {
+    ...rows,
+    'push': hasPushToken ? 'registered' : 'no token',
+  };
+
+  /// One line for a list subtitle: "Pixel 8 · Android 15".
+  String get summary => [?modelLabel, ?osLabel].isEmpty
+      ? '?'
+      : [?modelLabel, ?osLabel].join(' · ');
+}
+
 class EventItem {
   const EventItem({
     required this.id,
@@ -12,7 +133,9 @@ class EventItem {
     this.identity,
     this.ts,
     this.props = const {},
-    this.os,
+    this.device = const DeviceDetails(),
+    this.items = const [],
+    this.session,
     this.sdk,
     this.accountId,
   });
@@ -29,7 +152,13 @@ class EventItem {
       identity: asText(data['identity']),
       ts: asDate(data['ts']),
       props: asMap(data['props']),
-      os: asText(device['os']),
+      device: DeviceDetails.fromMap(device, data['app']),
+      items: [
+        for (final item
+            in data['items'] is List ? data['items'] as List : const [])
+          if (item is Map) asMap(item),
+      ],
+      session: asText(data['session']),
       sdk: sdk.isEmpty ? null : '${sdk['name']} ${sdk['v']}',
       accountId: asText(data['accountId']),
     );
@@ -43,7 +172,11 @@ class EventItem {
   final String? identity;
   final DateTime? ts;
   final Map<String, dynamic> props;
-  final String? os;
+  final DeviceDetails device;
+
+  /// What was bought, for "Charged" events.
+  final List<Map<String, dynamic>> items;
+  final String? session;
   final String? sdk;
   final String? accountId;
 
@@ -82,6 +215,8 @@ class ProfileItem {
     this.identity,
     this.properties = const {},
     this.anonIds = const [],
+    this.devices = const [],
+    this.location,
     this.lastSeen,
   });
 
@@ -95,8 +230,33 @@ class ProfileItem {
       anonIds: anonIds is List
           ? anonIds.whereType<String>().toList()
           : const [],
+      devices: _devicesOf(data['devices']),
+      location: _locationOf(data['location']),
       lastSeen: asDate(data['lastSeen']),
     );
+  }
+
+  static ({double lat, double lng})? _locationOf(Object? value) {
+    final map = asMap(value);
+    final lat = map['lat'];
+    final lng = map['lng'];
+    return lat is num && lng is num
+        ? (lat: lat.toDouble(), lng: lng.toDouble())
+        : null;
+  }
+
+  /// Newest first. Entries of the wrong shape are skipped.
+  static List<DeviceDetails> _devicesOf(Object? value) {
+    final all = [
+      for (final entry in asMap(value).entries)
+        if (entry.value is Map)
+          DeviceDetails.fromMap({'id': entry.key, ...asMap(entry.value)}),
+    ];
+    all.sort(
+      (a, b) => (b.lastSeen ?? DateTime.fromMillisecondsSinceEpoch(0))
+          .compareTo(a.lastSeen ?? DateTime.fromMillisecondsSinceEpoch(0)),
+    );
+    return all;
   }
 
   final String id;
@@ -104,7 +264,31 @@ class ProfileItem {
   final String? identity;
   final Map<String, dynamic> properties;
   final List<String> anonIds;
+  final List<DeviceDetails> devices;
+
+  /// Where the app said the user is.
+  final ({double lat, double lng})? location;
   final DateTime? lastSeen;
+
+  /// What a segment rule can ask about this user. Counters kept only on the
+  /// phone (visits, event counts) are unknown here.
+  Object? lookup(String field) {
+    final device = devices.isEmpty ? null : devices.first;
+    return switch (field) {
+      'loggedIn' => identity != null,
+      'device.os' => device?.os,
+      'device.osVersion' => device?.osVersion,
+      'device.model' => device?.model,
+      'device.brand' => device?.brand,
+      'device.language' => device?.language,
+      'device.physical' => device?.isPhysical,
+      'app.version' => device?.appVersion,
+      'app.build' => device?.appBuild,
+      _ when field.startsWith('profile.') =>
+        properties[field.substring('profile.'.length)],
+      _ => null,
+    };
+  }
 
   String get title => identity ?? id;
   String? get displayName => asText(properties['Name']);
@@ -112,6 +296,175 @@ class ProfileItem {
   /// Events before login were saved under the anonymous IDs, so a user's
   /// history is spread over all of these.
   List<String> get eventProfileIds => {id, ...anonIds}.toList();
+}
+
+/// A message published from the dashboard. The SDK decides on the phone
+/// whether to show it.
+class CampaignItem {
+  const CampaignItem({
+    this.id,
+    required this.accountId,
+    this.name = '',
+    this.type = 'inapp',
+    this.status = 'draft',
+    this.title = '',
+    this.body = '',
+    this.imageUrl = '',
+    this.layout = 'modal',
+    this.buttons = const [],
+    this.triggerEvent = '',
+    this.rules = const RuleSet(),
+    this.startAt,
+    this.endAt,
+    this.maxViews = 1,
+    this.priority = 0,
+    this.data = const {},
+    this.createdAt,
+  });
+
+  factory CampaignItem.fromMap(String id, Map<String, dynamic> data) {
+    final content = asMap(data['content']);
+    final buttons = content['buttons'];
+    final extra = asMap(content['data']);
+    final views = data['maxViews'];
+    final priority = data['priority'];
+    return CampaignItem(
+      id: id,
+      accountId: asText(data['accountId']) ?? '',
+      name: asText(data['name']) ?? id,
+      type: asText(data['type']) ?? 'inapp',
+      status: asText(data['status']) ?? 'draft',
+      title: asText(content['title']) ?? '',
+      body: asText(content['body']) ?? '',
+      imageUrl: asText(content['imageUrl']) ?? '',
+      layout: asText(content['layout']) ?? 'modal',
+      buttons: [
+        if (buttons is List)
+          for (final b in buttons)
+            if (b is Map && b['label'] is String)
+              (label: b['label'] as String, url: asText(b['url']) ?? ''),
+      ],
+      triggerEvent: asText(asMap(data['trigger'])['event']) ?? '',
+      rules: RuleSet.fromMap(data['where']),
+      startAt: asDate(data['startAt']),
+      endAt: asDate(data['endAt']),
+      maxViews: views is int ? views : 1,
+      priority: priority is int ? priority : 0,
+      data: {
+        for (final MapEntry(:key, :value) in extra.entries)
+          if (value is String) key: value,
+      },
+      createdAt: asDate(data['createdAt']),
+    );
+  }
+
+  final String? id;
+  final String accountId;
+  final String name;
+  final String type; // inapp, inbox or display
+  final String status; // draft, live, paused or ended
+  final String title;
+  final String body;
+  final String imageUrl;
+  final String layout;
+  final List<({String label, String url})> buttons;
+
+  /// Empty: when the app opens.
+  final String triggerEvent;
+  final RuleSet rules;
+  final DateTime? startAt;
+  final DateTime? endAt;
+  final int maxViews;
+  final int priority;
+  final Map<String, String> data;
+  final DateTime? createdAt;
+
+  /// What is written to Firestore, apart from the times, which the
+  /// repository sets.
+  Map<String, Object?> toMap() => {
+    'accountId': accountId,
+    'name': name,
+    'type': type,
+    'status': status,
+    'content': {
+      if (title.isNotEmpty) 'title': title,
+      if (body.isNotEmpty) 'body': body,
+      if (imageUrl.isNotEmpty) 'imageUrl': imageUrl,
+      'layout': layout,
+      if (buttons.isNotEmpty)
+        'buttons': [
+          for (final b in buttons)
+            {'label': b.label, if (b.url.isNotEmpty) 'url': b.url},
+        ],
+      if (data.isNotEmpty) 'data': data,
+    },
+    if (triggerEvent.isNotEmpty) 'trigger': {'event': triggerEvent},
+    if (!rules.isEmpty) 'where': rules.toMap(),
+    'maxViews': maxViews,
+    'priority': priority,
+  };
+
+  CampaignItem copyWith({
+    String? name,
+    String? type,
+    String? status,
+    String? title,
+    String? body,
+    String? imageUrl,
+    String? layout,
+    List<({String label, String url})>? buttons,
+    String? triggerEvent,
+    RuleSet? rules,
+    DateTime? Function()? startAt,
+    DateTime? Function()? endAt,
+    int? maxViews,
+    int? priority,
+    Map<String, String>? data,
+  }) => CampaignItem(
+    id: id,
+    accountId: accountId,
+    name: name ?? this.name,
+    type: type ?? this.type,
+    status: status ?? this.status,
+    title: title ?? this.title,
+    body: body ?? this.body,
+    imageUrl: imageUrl ?? this.imageUrl,
+    layout: layout ?? this.layout,
+    buttons: buttons ?? this.buttons,
+    triggerEvent: triggerEvent ?? this.triggerEvent,
+    rules: rules ?? this.rules,
+    startAt: startAt != null ? startAt() : this.startAt,
+    endAt: endAt != null ? endAt() : this.endAt,
+    maxViews: maxViews ?? this.maxViews,
+    priority: priority ?? this.priority,
+    data: data ?? this.data,
+    createdAt: createdAt,
+  );
+}
+
+/// How a campaign did, counted from the latest events.
+class CampaignStats {
+  const CampaignStats({this.viewed = 0, this.clicked = 0, this.dismissed = 0});
+
+  final int viewed;
+  final int clicked;
+  final int dismissed;
+
+  /// Share of views that ended in a tap.
+  double get clickRate => viewed == 0 ? 0 : clicked / viewed;
+}
+
+/// Settings the SDK downloads: values, and experiments as JSON text.
+class ConfigItem {
+  const ConfigItem({this.values = const {}, this.experiments = const {}});
+
+  factory ConfigItem.fromMap(Map<String, dynamic> data) => ConfigItem(
+    values: asMap(data['values']),
+    experiments: asMap(data['experiments']),
+  );
+
+  final Map<String, dynamic> values;
+  final Map<String, dynamic> experiments;
 }
 
 class Stats {

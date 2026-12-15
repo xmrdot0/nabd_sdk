@@ -4,15 +4,27 @@
 //
 // events/{32 hex}        create only
 //   accountId, type (event|login), name (events), ts, receivedAt, expireAt,
-//   anonId, identity (optional), profileId, props, device{os}, sdk{name,v}
+//   anonId, identity (optional), profileId, props, device{id, os, and optional
+//   osv, model, brand, physical, lang, tz, tzOffset}, app{v, build, id}
+//   (optional), items[] (charged events), session (optional), sdk{name,v}
 // profiles/{anonId | u_identity}
-//   accountId, identity, anonIds[], properties{}, lastSeen
+//   accountId, identity, anonIds[], properties{}, devices{deviceId: {...,
+//   pushToken}}, location{lat, lng}, lastSeen
 // identities/{u_identity}
 //   accountId, identity, anonIds[], updatedAt
 // anon/{anonId}
 //   accountId, identity, profileId, linkedAt
 // projects/{accountId}
 //   name. Names for the dashboard, added by hand in the console.
+// campaigns/{id}
+//   accountId, name, type (inapp|inbox|display), status (draft|live|paused|
+//   ended), content{title, body, imageUrl, layout, buttons[], data{}},
+//   trigger{event}, where{match, conditions[]}, startAt, endAt, maxViews,
+//   priority, createdAt, updatedAt. Written by admins. Anyone with the app's
+//   key can read live ones, so they must never hold anything private.
+// config/{accountId}
+//   accountId, values{}, experiments{}, updatedAt. Same: admins write, the
+//   SDK reads. No secrets in here.
 // admins/{Firebase Auth uid}
 //   any fields. Added by hand in the console: no client can write here.
 //
@@ -45,6 +57,110 @@ service cloud.firestore {
         && keys.hasOnly(required.concat(optional));
     }
 
+    // Phone details. Every value is optional text except os, and all are
+    // short. Nothing here identifies a person.
+    function isValidDevice(device) {
+      return device is map
+        && device.keys().hasOnly(['id', 'os', 'osv', 'model', 'brand',
+                                  'physical', 'lang', 'tz', 'tzOffset'])
+        && isText(device.os, 32)
+        && (!('id' in device) || isText(device.id, 64))
+        && (!('osv' in device) || isText(device.osv, 64))
+        && (!('model' in device) || isText(device.model, 64))
+        && (!('brand' in device) || isText(device.brand, 64))
+        && (!('physical' in device) || device.physical is bool)
+        && (!('lang' in device) || isText(device.lang, 64))
+        && (!('tz' in device) || isText(device.tz, 64))
+        && (!('tzOffset' in device)
+              || (device.tzOffset is int
+                  && device.tzOffset >= -1440 && device.tzOffset <= 1440));
+    }
+
+    function isValidApp(app) {
+      return app is map
+        && app.keys().hasOnly(['v', 'build', 'id'])
+        && (!('v' in app) || isText(app.v, 64))
+        && (!('build' in app) || isText(app.build, 64))
+        && (!('id' in app) || isText(app.id, 64));
+    }
+
+    // One entry per phone the user has used, keyed by the device ID. Rules
+    // cannot loop over a map, so only its size is checked, like properties.
+    function isValidDevices(devices) {
+      return devices is map && devices.size() <= 50;
+    }
+
+    // Where the app says the user is. Never taken from the device by the SDK.
+    function isValidLocation(location) {
+      return location is map
+        && location.keys().hasOnly(['lat', 'lng'])
+        && location.lat is number && location.lat >= -90 && location.lat <= 90
+        && location.lng is number && location.lng >= -180 && location.lng <= 180;
+    }
+
+    function isOptionalText(map, key, max) {
+      return !(key in map) || isText(map[key], max);
+    }
+
+    function isValidContent(content) {
+      return content is map
+        && content.keys().hasOnly(
+            ['title', 'body', 'imageUrl', 'layout', 'buttons', 'data'])
+        && isOptionalText(content, 'title', 200)
+        && isOptionalText(content, 'body', 2000)
+        && (!('imageUrl' in content)
+              || (isText(content.imageUrl, 2000)
+                  && content.imageUrl.matches('^https?://.*')))
+        && (!('layout' in content)
+              || content.layout in ['modal', 'banner', 'fullscreen'])
+        && (!('buttons' in content)
+              || (content.buttons is list && content.buttons.size() <= 3))
+        && (!('data' in content)
+              || (content.data is map && content.data.size() <= 20));
+    }
+
+    function isValidCampaign(id) {
+      let d = request.resource.data;
+      return hasShape(
+          ['accountId', 'name', 'type', 'status', 'content', 'createdAt',
+           'updatedAt'],
+          ['trigger', 'where', 'startAt', 'endAt', 'maxViews', 'priority'])
+        && id.matches('^[A-Za-z0-9_-]{1,64}$')
+        && hasValidAccount()
+        && isText(d.name, 200)
+        && d.type in ['inapp', 'inbox', 'display']
+        && d.status in ['draft', 'live', 'paused', 'ended']
+        && isValidContent(d.content)
+        && (!('trigger' in d)
+              || (d.trigger is map && d.trigger.keys().hasOnly(['event'])
+                  && isText(d.trigger.event, 120)))
+        && (!('where' in d)
+              || (d.where is map
+                  && d.where.keys().hasOnly(['match', 'conditions'])
+                  && d.where.get('conditions', []) is list
+                  && d.where.get('conditions', []).size() <= 20))
+        && (!('startAt' in d) || d.startAt is timestamp)
+        && (!('endAt' in d) || d.endAt is timestamp)
+        && (!('maxViews' in d)
+              || (d.maxViews is int && d.maxViews >= 0 && d.maxViews <= 1000))
+        && (!('priority' in d)
+              || (d.priority is int && d.priority >= -100 && d.priority <= 100))
+        && d.createdAt is timestamp
+        && d.updatedAt == request.time;
+    }
+
+    function isValidConfig(accountId) {
+      let d = request.resource.data;
+      return hasShape(['accountId', 'updatedAt'], ['values', 'experiments'])
+        && d.accountId == accountId
+        && hasValidAccount()
+        && d.get('values', {}) is map
+        && d.get('values', {}).size() <= 100
+        && d.get('experiments', {}) is map
+        && d.get('experiments', {}).size() <= 20
+        && d.updatedAt == request.time;
+    }
+
     function hasValidAccount() {
       return isText(request.resource.data.accountId, 64);
     }
@@ -59,7 +175,7 @@ service cloud.firestore {
       return hasShape(
           ['accountId', 'type', 'ts', 'receivedAt', 'expireAt', 'anonId',
            'profileId', 'props', 'device', 'sdk'],
-          ['name', 'identity'])
+          ['name', 'identity', 'app', 'items', 'session'])
         && hasValidAccount()
         && data.type in ['event', 'login']
         && (data.type != 'event' || isText(data.get('name', ''), 120))
@@ -74,8 +190,11 @@ service cloud.firestore {
               : data.profileId == data.anonId)
         && data.props is map
         && data.props.size() <= (data.type == 'login' ? 256 : 50)
-        && data.device.keys().hasOnly(['os'])
-        && isText(data.device.os, 32)
+        && isValidDevice(data.device)
+        && (!('app' in data) || isValidApp(data.app))
+        && (!('items' in data)
+              || (data.items is list && data.items.size() <= 50))
+        && (!('session' in data) || isText(data.session, 64))
         && data.sdk.keys().hasOnly(['name', 'v'])
         && isText(data.sdk.name, 32)
         && isText(data.sdk.v, 32);
@@ -84,7 +203,7 @@ service cloud.firestore {
     function isValidProfile(profileId) {
       let data = request.resource.data;
       return hasShape(['accountId', 'lastSeen'],
-                      ['identity', 'anonIds', 'properties'])
+                      ['identity', 'anonIds', 'properties', 'devices', 'location'])
         && hasValidAccount()
         && data.lastSeen == request.time
         && (('identity' in data)
@@ -93,7 +212,9 @@ service cloud.firestore {
         && data.get('anonIds', []) is list
         && data.get('anonIds', []).size() <= 500
         && data.get('properties', {}) is map
-        && data.get('properties', {}).size() <= 256;
+        && data.get('properties', {}).size() <= 256
+        && isValidDevices(data.get('devices', {}))
+        && isValidLocation(data.get('location', {'lat': 0, 'lng': 0}));
     }
 
     function isValidIdentity(key) {
@@ -124,6 +245,24 @@ service cloud.firestore {
 
     match /projects/{accountId} {
       allow read: if isAdmin();
+    }
+
+    // What the dashboard publishes. The SDK may read live campaigns, one at
+    // a time or as a query that asks for status == 'live'.
+    match /campaigns/{id} {
+      allow read: if resource.data.status == 'live' || isAdmin();
+      allow create: if isAdmin() && isValidCampaign(id);
+      allow update: if isAdmin() && isValidCampaign(id)
+        && keepsOwner()
+        && request.resource.data.createdAt == resource.data.createdAt;
+      allow delete: if isAdmin();
+    }
+
+    match /config/{accountId} {
+      allow get: if true;
+      allow list: if isAdmin();
+      allow create: if isAdmin() && isValidConfig(accountId);
+      allow update: if isAdmin() && isValidConfig(accountId) && keepsOwner();
     }
 
     match /events/{eventId} {

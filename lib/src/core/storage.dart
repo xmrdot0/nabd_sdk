@@ -13,12 +13,39 @@ class PreferencesStorage implements NabdStorage {
 
   static const anonIdKey = 'nabd.anonId';
   static const identityKey = 'nabd.identity';
+  static const deviceIdKey = 'nabd.deviceId';
+  static const optOutKey = 'nabd.optOut'; // 'all' or 'system'
+  static const eventLogKey = 'nabd.eventLog';
+  static const profileKey = 'nabd.profile';
+  static const statsKey = 'nabd.stats';
+  static const pushTokenKey = 'nabd.pushToken';
+  static const utmKey = 'nabd.utm';
+  static const configKey = 'nabd.config';
+  static const configFetchedKey = 'nabd.configFetched';
+  static const campaignsKey = 'nabd.campaigns';
+  static const shownKey = 'nabd.shown';
+  static const inboxKey = 'nabd.inbox';
 
   static Future<PreferencesStorage> load() async {
     return PreferencesStorage._(
       await SharedPreferencesWithCache.create(
         cacheOptions: const SharedPreferencesWithCacheOptions(
-          allowList: {anonIdKey, identityKey},
+          allowList: {
+            anonIdKey,
+            identityKey,
+            deviceIdKey,
+            optOutKey,
+            eventLogKey,
+            profileKey,
+            statsKey,
+            pushTokenKey,
+            utmKey,
+            configKey,
+            configFetchedKey,
+            campaignsKey,
+            shownKey,
+            inboxKey,
+          },
         ),
       ),
     );
