@@ -337,6 +337,12 @@ class _JobTile extends StatelessWidget {
   final AdminRepository repository;
   final String accountId;
 
+  /// Queued for a couple of minutes: nothing is sending pushes.
+  bool get _waitingTooLong =>
+      job.status == 'queued' &&
+      job.createdAt != null &&
+      DateTime.now().difference(job.createdAt!) > const Duration(minutes: 2);
+
   @override
   Widget build(BuildContext context) {
     final failed = job.status == 'failed';
@@ -365,6 +371,11 @@ class _JobTile extends StatelessWidget {
       children: [
         Text(job.body),
         const SizedBox(height: 8),
+        if (_waitingTooLong)
+          const Text(
+            'Not picked up yet. Is the sender running? Run `npm run worker` in '
+            'firebase/functions, or deploy the Cloud Function (see PUSH_SETUP.md).',
+          ),
         if (job.error != null) SelectableText('Problem: ${job.error}'),
         if (job.status == 'done' || failed)
           KeyValues({

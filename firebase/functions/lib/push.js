@@ -40,10 +40,11 @@ function safeError(error) {
 }
 
 /**
- * Sends one queued push job. [messagingFor] gives the FCM client of the app's
+ * Sends one queued push job. A job older than [maxAgeMs] is not sent: a push
+ * that went out days late is worse than one that did not go out. [messagingFor] gives the FCM client of the app's
  * own Firebase project, so tokens made by the app's firebase_messaging work.
  */
-async function processJob({ db, jobId, messagingFor }) {
+async function processJob({ db, jobId, messagingFor, maxAgeMs = null, now = Date.now }) {
   const ref = db.doc(`pushJobs/${jobId}`);
 
   // Claim it, so that a repeated trigger cannot send twice.
@@ -58,6 +59,10 @@ async function processJob({ db, jobId, messagingFor }) {
   const result = { targeted: 0, sent: 0, failed: 0, removed: 0 };
   try {
     const job = claimed;
+    const created = job.createdAt && typeof job.createdAt.toMillis === 'function' ? job.createdAt.toMillis() : null;
+    if (maxAgeMs !== null && created !== null && now() - created > maxAgeMs) {
+      throw new Error(`Expired: it was not sent within ${Math.round(maxAgeMs / 60000)} minutes of being queued. Queue it again.`);
+    }
     const messaging = await messagingFor(job.accountId);
     if (!messaging) throw new Error('Push is not set up for this app: add its Firebase service account in the dashboard.');
 
