@@ -167,6 +167,24 @@ abstract final class Nabd {
   static Future<void> setPushToken(String token) =>
       _run((client) => client.setPushToken(token));
 
+  /// Call when the user opens a push from the dashboard, with the message's
+  /// `data`. Counts the click for that campaign. Pushes from anywhere else are
+  /// ignored, so it is safe to call for every push.
+  static Future<void> pushNotificationClickedEvent(Map<String, Object?> data) {
+    final copy = Map.of(data);
+    return _run((client) => client.pushNotificationClicked(copy));
+  }
+
+  /// Call when a push from the dashboard arrives or is shown.
+  static Future<void> pushNotificationViewedEvent(Map<String, Object?> data) {
+    final copy = Map.of(data);
+    return _run((client) => client.pushNotificationViewed(copy));
+  }
+
+  /// Same as [pushNotificationViewedEvent].
+  static Future<void> processPushNotification(Map<String, Object?> data) =>
+      pushNotificationViewedEvent(data);
+
   /// Where this install came from, such as the campaign link that was opened.
   static Future<void> pushInstallReferrer({
     String? source,

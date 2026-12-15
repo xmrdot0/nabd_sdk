@@ -216,6 +216,44 @@ void main() {
       expect(backend.records, hasLength(2));
     });
 
+    test('a push from the dashboard counts a click, others are ignored', () {
+      client.pushNotificationClicked({'nabdCampaignId': 'job-1', 'url': '/x'});
+      client.pushNotificationViewed({'nabdCampaignId': 'job-1'});
+      client.pushNotificationClicked({'google.message_id': 'x'});
+      client.pushNotificationClicked({'nabdCampaignId': 5});
+      client.pushNotificationClicked({'nabdCampaignId': ''});
+
+      expect(backend.records.map((r) => r.name), [
+        'Notification Clicked',
+        'Notification Viewed',
+      ]);
+      expect(backend.records.first.props, {
+        'campaignId': 'job-1',
+        'channel': 'push',
+      });
+    });
+
+    test('signing out tells the server which profile the phone is in now', () {
+      client.setPushToken('tok');
+      client.onUserLogin({'Identity': 'u1'});
+      final before = backend.records.length;
+      client.logout();
+
+      expect(backend.records, hasLength(before + 1));
+      final touch = backend.records.last;
+      expect(touch.type, NabdRecordType.profile);
+      expect(touch.identity, isNull);
+      expect(touch.anonId, client.anonId);
+      expect(touch.pushToken, 'tok');
+    });
+
+    test('signing out without a push token sends nothing extra', () {
+      client.onUserLogin({'Identity': 'u1'});
+      final before = backend.records.length;
+      client.logout();
+      expect(backend.records, hasLength(before));
+    });
+
     test('an install referrer is an event and can be read back', () {
       client.pushInstallReferrer(source: 'ads', medium: 'cpc', campaign: 'eid');
 

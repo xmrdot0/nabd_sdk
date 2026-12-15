@@ -47,4 +47,18 @@ abstract interface class AdminRepository {
   Future<ConfigItem> loadConfig(String accountId);
 
   Future<void> saveConfig(String accountId, ConfigItem config);
+
+  // ---- Push
+
+  /// Null until a service account has been saved for the app.
+  Future<PushSettings?> pushSettings(String accountId);
+
+  /// Throws a [FormatException] for a file that is not a service account.
+  /// The key can be written but never read back.
+  Future<PushSettings> savePushCredentials(String accountId, String json);
+
+  /// Queues the push. The server sends it within seconds.
+  Future<void> queuePush(PushDraft draft);
+
+  Stream<List<PushJobItem>> watchPushJobs(String accountId);
 }

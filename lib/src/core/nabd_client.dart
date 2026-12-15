@@ -144,6 +144,9 @@ class NabdClient {
     _storage.write(PreferencesStorage.identityKey, null);
     _anonId = _newAnonId();
     _state.replaceProfile(const {});
+    // Tells the server that this phone now belongs to the new anonymous
+    // profile, so a push for the user who left is not delivered to it.
+    if (_pushToken != null) _send(NabdRecordType.profile);
   }
 
   // ---- Profile
@@ -262,6 +265,21 @@ class NabdClient {
     _pushToken = clean;
     _storage.write(PreferencesStorage.pushTokenKey, clean);
     _send(NabdRecordType.profile);
+  }
+
+  /// Call with the data of a push the user opened. Records a click for the
+  /// campaign the dashboard sent it from. Ignores pushes from elsewhere.
+  void pushNotificationClicked(Map<String, Object?> data) =>
+      _recordPush('Notification Clicked', data);
+
+  /// Call with the data of a push the app received or showed.
+  void pushNotificationViewed(Map<String, Object?> data) =>
+      _recordPush('Notification Viewed', data);
+
+  void _recordPush(String event, Map<String, Object?> data) {
+    final id = data['nabdCampaignId'];
+    if (id is! String || id.isEmpty || id.length > 128) return;
+    recordEvent(event, {'campaignId': id, 'channel': 'push'});
   }
 
   /// Where this install came from, such as the campaign link that was clicked.

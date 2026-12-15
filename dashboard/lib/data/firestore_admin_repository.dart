@@ -1,4 +1,5 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 
 import 'admin_repository.dart';
 import 'models.dart';
@@ -224,6 +225,80 @@ class FirestoreAdminRepository implements AdminRepository {
         'experiments': config.experiments,
         'updatedAt': FieldValue.serverTimestamp(),
       });
+
+  // ---- Push
+
+  @override
+  Future<PushSettings?> pushSettings(String accountId) async {
+    final data = (await _db.doc('pushSettings/$accountId').get()).data();
+    if (data == null) return null;
+    final project = asText(data['projectId']);
+    final email = asText(data['clientEmail']);
+    return project == null || email == null
+        ? null
+        : PushSettings(projectId: project, clientEmail: email);
+  }
+
+  @override
+  Future<PushSettings> savePushCredentials(
+    String accountId,
+    String json,
+  ) async {
+    final parsed = parseServiceAccount(json);
+    final batch = _db.batch();
+    batch.set(_db.doc('secrets/$accountId'), {
+      'accountId': accountId,
+      'serviceAccount': json,
+      'updatedAt': FieldValue.serverTimestamp(),
+    });
+    batch.set(_db.doc('pushSettings/$accountId'), {
+      'accountId': accountId,
+      'projectId': parsed.projectId,
+      'clientEmail': parsed.clientEmail,
+      'updatedAt': FieldValue.serverTimestamp(),
+    });
+    await batch.commit();
+    return PushSettings(
+      projectId: parsed.projectId,
+      clientEmail: parsed.clientEmail,
+    );
+  }
+
+  @override
+  Future<void> queuePush(PushDraft draft) async {
+    final uid = FirebaseAuth.instance.currentUser?.uid;
+    if (uid == null) throw StateError('Not signed in.');
+    await _db.collection('pushJobs').add({
+      'accountId': draft.accountId,
+      'title': draft.title,
+      'body': draft.body,
+      if (draft.imageUrl.isNotEmpty) 'imageUrl': draft.imageUrl,
+      if (draft.data.isNotEmpty) 'data': draft.data,
+      if (!draft.rules.isEmpty) 'where': draft.rules.toMap(),
+      'status': 'queued',
+      'createdAt': FieldValue.serverTimestamp(),
+      'createdBy': uid,
+    });
+  }
+
+  @override
+  Stream<List<PushJobItem>> watchPushJobs(String accountId) {
+    return _db
+        .collection('pushJobs')
+        .where('accountId', isEqualTo: accountId)
+        .snapshots()
+        .map((snapshot) {
+          final all = [
+            for (final doc in snapshot.docs)
+              PushJobItem.fromMap(doc.id, _plain(doc.data())),
+          ];
+          final epoch = DateTime.fromMillisecondsSinceEpoch(0);
+          all.sort(
+            (a, b) => (b.createdAt ?? epoch).compareTo(a.createdAt ?? epoch),
+          );
+          return all;
+        });
+  }
 
   Stream<List<EventItem>> _asEvents(Query<Map<String, dynamic>> query) {
     return query.snapshots().map(

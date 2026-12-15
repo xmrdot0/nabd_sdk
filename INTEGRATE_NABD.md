@@ -156,6 +156,22 @@ Only when the owner asks for in-app messages, an inbox or feature flags.
    `Nabd.fetchAndActivate()`. Read with `Nabd.getFeatureFlag(key, default)`.
 4. Campaigns and settings are public to anyone with the app: no secrets.
 
+## Optional: push notifications
+
+Only when the owner asks, and only if the app already uses `firebase_messaging`.
+Do not add Firebase to an app that has none.
+
+1. After `Nabd.init`, and after notification permission is granted, call
+   `Nabd.setPushToken(token)` with `FirebaseMessaging.instance.getToken()`, and
+   again from `onTokenRefresh`.
+2. Call `Nabd.pushNotificationClickedEvent(message.data)` from
+   `onMessageOpenedApp` and for `getInitialMessage()`, and
+   `Nabd.pushNotificationViewedEvent(message.data)` from `onMessage`. Pushes
+   that did not come from the dashboard are ignored, so call them for every push.
+3. Route `message.data['url']` the same way as in-app message buttons.
+4. Ask the owner to connect this app's Firebase service account in the
+   dashboard (Push → Connect). Never ask for or handle that file yourself.
+
 ## 7. Verify
 
 1. `flutter analyze` and the existing tests pass. Tests need no mocking: calls

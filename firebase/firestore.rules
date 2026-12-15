@@ -25,6 +25,16 @@
 // config/{accountId}
 //   accountId, values{}, experiments{}, updatedAt. Same: admins write, the
 //   SDK reads. No secrets in here.
+// pushJobs/{id}
+//   accountId, title, body, imageUrl?, data{}?, where{}?, status, createdAt,
+//   createdBy. Admins create them as 'queued'; the sendPush function does the
+//   rest (status, result, error), and no client can change or delete one.
+// pushSettings/{accountId}
+//   accountId, projectId, clientEmail, updatedAt. Which Firebase project sends
+//   the app's push. Nothing secret.
+// secrets/{accountId}
+//   accountId, serviceAccount (JSON text), updatedAt. Written by admins and
+//   read only by the sendPush function. No client can read it back.
 // admins/{Firebase Auth uid}
 //   any fields. Added by hand in the console: no client can write here.
 //
@@ -161,6 +171,27 @@ service cloud.firestore {
         && d.updatedAt == request.time;
     }
 
+    function isValidPushJob() {
+      let d = request.resource.data;
+      return hasShape(
+          ['accountId', 'title', 'body', 'status', 'createdAt', 'createdBy'],
+          ['imageUrl', 'data', 'where'])
+        && hasValidAccount()
+        && isText(d.title, 100)
+        && isText(d.body, 500)
+        && d.status == 'queued'
+        && d.createdAt == request.time
+        && d.createdBy == request.auth.uid
+        && (!('imageUrl' in d)
+              || (isText(d.imageUrl, 2000) && d.imageUrl.matches('^https://.*')))
+        && (!('data' in d) || (d.data is map && d.data.size() <= 20))
+        && (!('where' in d)
+              || (d.where is map
+                  && d.where.keys().hasOnly(['match', 'conditions'])
+                  && d.where.get('conditions', []) is list
+                  && d.where.get('conditions', []).size() <= 20));
+    }
+
     function hasValidAccount() {
       return isText(request.resource.data.accountId, 64);
     }
@@ -256,6 +287,31 @@ service cloud.firestore {
         && keepsOwner()
         && request.resource.data.createdAt == resource.data.createdAt;
       allow delete: if isAdmin();
+    }
+
+    // Push. The function that sends it runs with its own rights and is not
+    // subject to these rules.
+    match /pushJobs/{id} {
+      allow read: if isAdmin();
+      allow create: if isAdmin() && isValidPushJob();
+    }
+
+    match /pushSettings/{accountId} {
+      allow read: if isAdmin();
+      allow create, update: if isAdmin()
+        && hasShape(['accountId', 'projectId', 'clientEmail', 'updatedAt'], [])
+        && request.resource.data.accountId == accountId
+        && isText(request.resource.data.projectId, 200)
+        && isText(request.resource.data.clientEmail, 300)
+        && request.resource.data.updatedAt == request.time;
+    }
+
+    match /secrets/{accountId} {
+      allow create, update: if isAdmin()
+        && hasShape(['accountId', 'serviceAccount', 'updatedAt'], [])
+        && request.resource.data.accountId == accountId
+        && isText(request.resource.data.serviceAccount, 10000)
+        && request.resource.data.updatedAt == request.time;
     }
 
     match /config/{accountId} {

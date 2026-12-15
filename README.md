@@ -131,6 +131,33 @@ final variants = await Nabd.getVariants(); // {'Checkout Button': 'B'}
 Campaigns and settings can be read by anyone who has your app, so never put
 anything private in them.
 
+## Push notifications
+
+Pushes are sent from the dashboard, through the app's own Firebase project. The
+SDK needs only the device token and what the user opened. It does not depend on
+`firebase_messaging`, so your versions stay yours.
+
+```dart
+final messaging = FirebaseMessaging.instance;
+await messaging.requestPermission();
+
+final token = await messaging.getToken();
+if (token != null) Nabd.setPushToken(token);
+messaging.onTokenRefresh.listen(Nabd.setPushToken);
+
+// Count what the user does with a push. Pushes from elsewhere are ignored.
+FirebaseMessaging.onMessage.listen(
+  (m) => Nabd.pushNotificationViewedEvent(m.data),
+);
+FirebaseMessaging.onMessageOpenedApp.listen(
+  (m) => Nabd.pushNotificationClickedEvent(m.data),
+);
+final first = await messaging.getInitialMessage(); // Opened from a closed app.
+if (first != null) Nabd.pushNotificationClickedEvent(first.data);
+```
+
+The dashboard puts the link you typed in `data['url']`.
+
 ## What is collected
 
 Every event carries the phone model, OS and version, language, time zone, app

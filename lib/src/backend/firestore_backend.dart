@@ -14,7 +14,7 @@ import 'nabd_backend.dart';
 /// One document to write. Writes always merge into what is there.
 typedef NabdWrite = ({String path, Map<String, Object?> data});
 
-const _sdkVersion = '0.1.1';
+const _sdkVersion = '0.1.2';
 const _eventLifetime = Duration(days: 90);
 
 /// Writes straight to Firestore. The SDK never reads: the security rules deny

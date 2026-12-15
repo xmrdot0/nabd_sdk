@@ -1,3 +1,13 @@
+## 0.1.2
+
+* Push notifications from the dashboard. The app keeps using its own
+  `firebase_messaging`; the SDK is only told the token (`setPushToken`) and what
+  the user opened (`pushNotificationClickedEvent`,
+  `pushNotificationViewedEvent`), so campaigns report opens.
+* Signing out now tells the server right away that the phone belongs to the new
+  anonymous profile, so a push meant for the user who left is not delivered to
+  the next person.
+
 ## 0.1.1
 
 * Device and app details on every event, and a list of devices on each profile:

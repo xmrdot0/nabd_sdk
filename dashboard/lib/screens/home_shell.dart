@@ -6,6 +6,7 @@ import 'campaigns_screen.dart';
 import 'config_screen.dart';
 import 'events_screen.dart';
 import 'overview_screen.dart';
+import 'push_screen.dart';
 import 'segments_screen.dart';
 import 'user_screen.dart';
 import 'users_screen.dart';
@@ -77,6 +78,10 @@ class _HomeShellState extends State<HomeShell> {
                 label: Text('Campaigns'),
               ),
               NavigationRailDestination(
+                icon: Icon(Icons.notifications_active),
+                label: Text('Push'),
+              ),
+              NavigationRailDestination(
                 icon: Icon(Icons.tune),
                 label: Text('Settings'),
               ),
@@ -133,6 +138,10 @@ class _HomeShellState extends State<HomeShell> {
                             onOpenUser: _openUser,
                           ),
                           4 => CampaignsScreen(
+                            repository: repository,
+                            accountId: _accountId,
+                          ),
+                          5 => PushScreen(
                             repository: repository,
                             accountId: _accountId,
                           ),

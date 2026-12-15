@@ -1,0 +1,12 @@
+{
+  "name": "nabd-functions",
+  "private": true,
+  "description": "Sends push notifications for the Nabd dashboard.",
+  "engines": { "node": "22" },
+  "main": "index.js",
+  "scripts": { "test": "node --test test/*.test.js" },
+  "dependencies": {
+    "firebase-admin": "^14.6.0",
+    "firebase-functions": "^7.4.0"
+  }
+}

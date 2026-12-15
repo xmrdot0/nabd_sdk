@@ -136,6 +136,41 @@ class FakeRepository implements AdminRepository {
   @override
   Future<void> saveConfig(String accountId, ConfigItem config) async =>
       savedConfig = config;
+
+  PushSettings? settings;
+  final queued = <PushDraft>[];
+
+  @override
+  Future<PushSettings?> pushSettings(String accountId) async => settings;
+
+  @override
+  Future<PushSettings> savePushCredentials(
+    String accountId,
+    String json,
+  ) async {
+    final parsed = parseServiceAccount(json);
+    return settings = PushSettings(
+      projectId: parsed.projectId,
+      clientEmail: parsed.clientEmail,
+    );
+  }
+
+  @override
+  Future<void> queuePush(PushDraft draft) async => queued.add(draft);
+
+  @override
+  Stream<List<PushJobItem>> watchPushJobs(String accountId) => Stream.value([
+    const PushJobItem(
+      id: 'j1',
+      title: 'Eid offer',
+      body: 'Body',
+      status: 'done',
+      targeted: 10,
+      sent: 9,
+      failed: 1,
+      removed: 1,
+    ),
+  ]);
 }
 
 void main() {
@@ -329,6 +364,136 @@ void main() {
     await tester.enterText(find.widgetWithText(TextField, 'Value'), 'Ahmed');
     await tester.pumpAndSettle();
     expect(find.text('1 of 1 users match'), findsOneWidget);
+  });
+
+  testWidgets('push: not connected, then send with a confirmation', (
+    tester,
+  ) async {
+    final repository = FakeRepository();
+    await open(tester, repository);
+    await tester.tap(find.byType(DropdownMenu<String>));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Shop app').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Push'));
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('Not connected'), findsOneWidget);
+
+    final list = find
+        .descendant(
+          of: find.byType(ListView),
+          matching: find.byType(Scrollable),
+        )
+        .first;
+    Future<void> reach(Finder finder, double delta) async {
+      await tester.scrollUntilVisible(finder, delta, scrollable: list);
+      await tester.ensureVisible(finder);
+      await tester.pumpAndSettle();
+    }
+
+    await reach(find.text('Send'), 300);
+    await tester.tap(find.text('Send'));
+    await tester.pumpAndSettle();
+    expect(find.text('Write a title.'), findsOneWidget);
+    expect(repository.queued, isEmpty);
+    // The message covers the button until it goes away.
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pumpAndSettle();
+
+    await reach(find.widgetWithText(TextField, 'Title'), -300);
+    await tester.enterText(find.widgetWithText(TextField, 'Title'), 'Hello');
+    await tester.enterText(find.widgetWithText(TextField, 'Message'), 'World');
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Where it opens (your app decides)'),
+      '/offers',
+    );
+    await reach(find.text('Send'), 300);
+    await tester.tap(find.text('Send'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('A push cannot be taken back'), findsOneWidget);
+    await tester.tap(find.widgetWithText(FilledButton, 'Send').last);
+    await tester.pumpAndSettle();
+
+    final push = repository.queued.single;
+    expect(push.accountId, 'ACC-SHOP');
+    expect(push.title, 'Hello');
+    expect(push.data, {'url': '/offers'});
+  });
+
+  test('a service account file is checked, and never quoted back', () {
+    const good =
+        r'{"type":"service_account","project_id":"my-app",'
+        r'"client_email":"a@b.iam.gserviceaccount.com",'
+        r'"private_key":"-----BEGIN PRIVATE KEY-----\nSECRET\n-----END PRIVATE KEY-----\n"}';
+    expect(parseServiceAccount(good), (
+      projectId: 'my-app',
+      clientEmail: 'a@b.iam.gserviceaccount.com',
+    ));
+
+    for (final bad in [
+      'nope SECRET',
+      '[]',
+      '{"type":"authorized_user","private_key":"SECRET"}',
+      '{"type":"service_account","project_id":"p","client_email":"e","private_key":"SECRET"}',
+    ]) {
+      expect(
+        () => parseServiceAccount(bad),
+        throwsA(
+          isA<FormatException>().having(
+            (e) => e.message,
+            'message',
+            isNot(contains('SECRET')),
+          ),
+        ),
+      );
+    }
+  });
+
+  test('push reach counts each phone once, from its latest profile', () {
+    DeviceDetails phone(String token, int day) => DeviceDetails(
+      os: 'android',
+      pushToken: token,
+      lastSeen: DateTime(2026, 1, day),
+    );
+    final profiles = [
+      ProfileItem(id: 'a-1', devices: [phone('T', 1)]),
+      ProfileItem(
+        id: 'u_ann',
+        identity: 'ann',
+        properties: const {'Plan': 'pro'},
+        devices: [phone('T', 2)],
+      ),
+      // Ann signed out: the phone was last used anonymously.
+      ProfileItem(id: 'a-2', devices: [phone('T', 3)]),
+      ProfileItem(id: 'u_bo', identity: 'bo', devices: [phone('U', 1)]),
+      ProfileItem(
+        id: 'a-3',
+        devices: [const DeviceDetails(os: 'iOS')],
+      ),
+    ];
+
+    expect(estimatePushReach(profiles, const RuleSet()), 2);
+    expect(
+      estimatePushReach(
+        profiles,
+        RuleSet(
+          conditions: [
+            RuleCondition(field: 'profile.Plan', op: 'eq', value: 'pro'),
+          ],
+        ),
+      ),
+      0,
+    );
+    expect(
+      estimatePushReach(
+        profiles,
+        RuleSet(
+          conditions: [RuleCondition(field: 'loggedIn', op: 'eq', value: true)],
+        ),
+      ),
+      1,
+    );
   });
 
   test('rules behave like the SDK', () {

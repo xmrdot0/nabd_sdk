@@ -2,6 +2,8 @@
 /// so nothing here assumes a field exists or has the right type.
 library;
 
+import 'dart:convert';
+
 import 'rules.dart';
 
 /// A phone, as the SDK reported it. Every field can be missing: events from
@@ -20,7 +22,7 @@ class DeviceDetails {
     this.appVersion,
     this.appBuild,
     this.appId,
-    this.hasPushToken = false,
+    this.pushToken,
     this.lastSeen,
   });
 
@@ -41,7 +43,7 @@ class DeviceDetails {
       appVersion: asText(appMap['v']),
       appBuild: asText(appMap['build']),
       appId: asText(appMap['id']),
-      hasPushToken: asText(device['pushToken']) != null,
+      pushToken: asText(device['pushToken']),
       lastSeen: asDate(device['lastSeen']),
     );
   }
@@ -58,8 +60,12 @@ class DeviceDetails {
   final String? appVersion;
   final String? appBuild;
   final String? appId;
-  final bool hasPushToken;
+
+  /// Never shown. Used to count phones once, however many profiles have them.
+  final String? pushToken;
   final DateTime? lastSeen;
+
+  bool get hasPushToken => pushToken != null && pushToken!.isNotEmpty;
 
   /// "Android 15", or just "iOS" when the version is unknown.
   String? get osLabel {
@@ -272,8 +278,11 @@ class ProfileItem {
 
   /// What a segment rule can ask about this user. Counters kept only on the
   /// phone (visits, event counts) are unknown here.
-  Object? lookup(String field) {
-    final device = devices.isEmpty ? null : devices.first;
+  Object? lookup(String field) =>
+      lookupFor(field, devices.isEmpty ? null : devices.first);
+
+  /// Like [lookup], about one of the user's phones.
+  Object? lookupFor(String field, DeviceDetails? device) {
     return switch (field) {
       'loggedIn' => identity != null,
       'device.os' => device?.os,
@@ -465,6 +474,133 @@ class ConfigItem {
 
   final Map<String, dynamic> values;
   final Map<String, dynamic> experiments;
+}
+
+/// Which Firebase project sends an app's push. Never includes the key.
+class PushSettings {
+  const PushSettings({required this.projectId, required this.clientEmail});
+
+  final String projectId;
+  final String clientEmail;
+}
+
+/// Reads a Firebase service account file. The error messages never quote it.
+({String projectId, String clientEmail}) parseServiceAccount(String text) {
+  final Object? decoded;
+  try {
+    decoded = jsonDecode(text);
+  } on FormatException {
+    throw const FormatException('That is not valid JSON.');
+  }
+  if (decoded is! Map || decoded['type'] != 'service_account') {
+    throw const FormatException(
+      'This is not a service account file. In the Firebase console of the app: '
+      'Project settings, Service accounts, Generate new private key.',
+    );
+  }
+  final project = decoded['project_id'];
+  final email = decoded['client_email'];
+  final key = decoded['private_key'];
+  if (project is! String ||
+      project.isEmpty ||
+      email is! String ||
+      email.isEmpty ||
+      key is! String ||
+      !key.startsWith('-----BEGIN')) {
+    throw const FormatException('The file is missing its project or key.');
+  }
+  return (projectId: project, clientEmail: email);
+}
+
+/// A push to send. Phones are chosen by [rules] when it goes out.
+class PushDraft {
+  const PushDraft({
+    required this.accountId,
+    required this.title,
+    required this.body,
+    this.imageUrl = '',
+    this.data = const {},
+    this.rules = const RuleSet(),
+  });
+
+  final String accountId;
+  final String title;
+  final String body;
+  final String imageUrl;
+  final Map<String, String> data;
+  final RuleSet rules;
+}
+
+class PushJobItem {
+  const PushJobItem({
+    required this.id,
+    required this.title,
+    required this.body,
+    required this.status,
+    this.targeted = 0,
+    this.sent = 0,
+    this.failed = 0,
+    this.removed = 0,
+    this.error,
+    this.createdAt,
+  });
+
+  factory PushJobItem.fromMap(String id, Map<String, dynamic> data) {
+    final result = asMap(data['result']);
+    int count(String key) => result[key] is int ? result[key] as int : 0;
+    return PushJobItem(
+      id: id,
+      title: asText(data['title']) ?? '',
+      body: asText(data['body']) ?? '',
+      status: asText(data['status']) ?? 'queued',
+      targeted: count('targeted'),
+      sent: count('sent'),
+      failed: count('failed'),
+      removed: count('removed'),
+      error: asText(data['error']),
+      createdAt: asDate(data['createdAt']),
+    );
+  }
+
+  final String id;
+  final String title;
+  final String body;
+  final String status; // queued, sending, done or failed
+  final int targeted;
+  final int sent;
+  final int failed;
+  final int removed;
+  final String? error;
+  final DateTime? createdAt;
+}
+
+/// How many phones a rule would reach, counted from the profiles loaded. One
+/// per push token, from the profile the phone was used with last, like the
+/// server does it.
+int estimatePushReach(List<ProfileItem> profiles, RuleSet rules) {
+  final latest =
+      <String, ({DateTime? seen, ProfileItem profile, DeviceDetails device})>{};
+  final epoch = DateTime.fromMillisecondsSinceEpoch(0);
+  for (final profile in profiles) {
+    for (final device in profile.devices) {
+      final token = device.pushToken;
+      if (token == null || token.isEmpty) continue;
+      final known = latest[token];
+      if (known == null ||
+          (device.lastSeen ?? epoch).isAfter(known.seen ?? epoch)) {
+        latest[token] = (
+          seen: device.lastSeen,
+          profile: profile,
+          device: device,
+        );
+      }
+    }
+  }
+  return latest.values
+      .where(
+        (t) => rules.matches((field) => t.profile.lookupFor(field, t.device)),
+      )
+      .length;
 }
 
 class Stats {

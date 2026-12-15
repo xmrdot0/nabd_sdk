@@ -1,6 +1,6 @@
 name: nabd_engage
 description: "Customer engagement SDK for Flutter: identify your users and record what they do in your Android and iOS app."
-version: 0.1.1
+version: 0.1.2
 
 # Firebase client keys are meant to ship inside apps.
 false_secrets:
