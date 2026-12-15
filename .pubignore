@@ -12,3 +12,4 @@ pubspec.lock
 **/ephemeral/
 example/integration_test/
 DEVELOPMENT.md
+INTEGRATE_NABD.md

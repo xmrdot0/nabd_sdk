@@ -11,10 +11,14 @@ class EventsScreen extends StatefulWidget {
   const EventsScreen({
     super.key,
     required this.repository,
+    required this.accountId,
+    required this.projectNames,
     required this.onOpenUser,
   });
 
   final AdminRepository repository;
+  final String? accountId;
+  final Map<String, String> projectNames;
   final void Function(String profileId) onOpenUser;
 
   @override
@@ -26,8 +30,11 @@ class _EventsScreenState extends State<EventsScreen> {
   int _limit = _pageSize;
   late Stream<List<EventItem>> _events = _watch();
 
-  Stream<List<EventItem>> _watch() =>
-      widget.repository.watchEvents(name: _name, limit: _limit);
+  Stream<List<EventItem>> _watch() => widget.repository.watchEvents(
+    accountId: widget.accountId,
+    name: _name,
+    limit: _limit,
+  );
 
   @override
   Widget build(BuildContext context) {
@@ -65,7 +72,11 @@ class _EventsScreenState extends State<EventsScreen> {
               return ListView.builder(
                 itemCount: events.length + (hasMore ? 1 : 0),
                 itemBuilder: (context, i) => i < events.length
-                    ? EventTile(events[i], onOpenUser: widget.onOpenUser)
+                    ? EventTile(
+                        events[i],
+                        projectName: widget.projectNames[events[i].accountId],
+                        onOpenUser: widget.onOpenUser,
+                      )
                     : TextButton(
                         onPressed: () => setState(() {
                           _limit += _pageSize;

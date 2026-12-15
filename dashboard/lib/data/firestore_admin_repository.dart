@@ -23,30 +23,62 @@ class FirestoreAdminRepository implements AdminRepository {
   }
 
   @override
-  Future<Stats> stats() async {
+  Future<List<Project>> projects() async {
+    final (named, recent) = await (
+      _db.collection('projects').get(),
+      _profiles.orderBy('lastSeen', descending: true).limit(500).get(),
+    ).wait;
+    return mergeProjects(
+      {for (final doc in named.docs) doc.id: asText(doc.data()['name'])},
+      [for (final doc in recent.docs) asText(doc.data()['accountId'])],
+    );
+  }
+
+  /// Filtering by project needs the indexes in
+  /// `firebase/firestore.indexes.json`.
+  Query<Map<String, dynamic>> _inProject(
+    Query<Map<String, dynamic>> query,
+    String? accountId,
+  ) => accountId == null
+      ? query
+      : query.where('accountId', isEqualTo: accountId);
+
+  @override
+  Future<Stats> stats({String? accountId}) async {
     final yesterday = Timestamp.fromDate(
       DateTime.now().subtract(const Duration(days: 1)),
     );
+    final events = _inProject(_events, accountId);
+    final profiles = _inProject(_profiles, accountId);
     final counts = await Future.wait([
-      _events.count().get(),
-      _events.where('ts', isGreaterThan: yesterday).count().get(),
-      _profiles.count().get(),
-      _profiles.where('identity', isNull: false).count().get(),
+      events.count().get(),
+      // Ordered so that the same index serves this and the event list.
+      events
+          .where('ts', isGreaterThan: yesterday)
+          .orderBy('ts', descending: true)
+          .count()
+          .get(),
+      profiles.count().get(),
+      profiles.where('identity', isNull: false).count().get(),
     ]);
-    final [events, lastDay, profiles, identified] = [
+    final [all, lastDay, allProfiles, identified] = [
       for (final snapshot in counts) snapshot.count ?? 0,
     ];
     return Stats(
-      events: events,
+      events: all,
       eventsLastDay: lastDay,
-      profiles: profiles,
+      profiles: allProfiles,
       identifiedProfiles: identified,
     );
   }
 
   @override
-  Stream<List<EventItem>> watchEvents({String? name, int limit = 100}) {
-    Query<Map<String, dynamic>> query = _events;
+  Stream<List<EventItem>> watchEvents({
+    String? accountId,
+    String? name,
+    int limit = 100,
+  }) {
+    var query = _inProject(_events, accountId);
     if (name != null) query = query.where('name', isEqualTo: name);
     return _asEvents(query.orderBy('ts', descending: true).limit(limit));
   }
@@ -72,8 +104,11 @@ class FirestoreAdminRepository implements AdminRepository {
   }
 
   @override
-  Stream<List<ProfileItem>> watchProfiles({int limit = 200}) {
-    return _profiles
+  Stream<List<ProfileItem>> watchProfiles({
+    String? accountId,
+    int limit = 200,
+  }) {
+    return _inProject(_profiles, accountId)
         .orderBy('lastSeen', descending: true)
         .limit(limit)
         .snapshots()

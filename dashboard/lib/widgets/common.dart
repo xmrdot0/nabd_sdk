@@ -88,9 +88,12 @@ class KeyValues extends StatelessWidget {
 
 /// One event that expands to show everything stored with it.
 class EventTile extends StatelessWidget {
-  const EventTile(this.event, {super.key, this.onOpenUser});
+  const EventTile(this.event, {super.key, this.onOpenUser, this.projectName});
 
   final EventItem event;
+
+  /// Shown when events of several projects are listed together.
+  final String? projectName;
   final void Function(String profileId)? onOpenUser;
 
   @override
@@ -101,8 +104,12 @@ class EventTile extends StatelessWidget {
       leading: Icon(event.type == 'login' ? Icons.login : Icons.bolt),
       title: Text(event.title),
       subtitle: Text(
-        '${event.identity ?? 'anonymous'} · ${event.os ?? '?'} · '
-        '${formatTime(event.ts)}',
+        [
+          ?projectName,
+          event.identity ?? 'anonymous',
+          event.os ?? '?',
+          formatTime(event.ts),
+        ].join(' · '),
       ),
       expandedCrossAxisAlignment: CrossAxisAlignment.start,
       childrenPadding: const EdgeInsets.fromLTRB(56, 0, 16, 16),

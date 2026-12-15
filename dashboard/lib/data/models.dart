@@ -50,9 +50,35 @@ class EventItem {
   String get title => name ?? (type == 'login' ? 'Login' : type);
 }
 
+/// One app. [id] is the account ID it passes to `Nabd.init`.
+class Project {
+  const Project({required this.id, required this.name});
+
+  final String id;
+  final String name;
+}
+
+/// Named projects, plus account IDs seen in the data that have no name yet.
+List<Project> mergeProjects(
+  Map<String, String?> named,
+  Iterable<String?> seenIds,
+) {
+  final names = {
+    for (final MapEntry(:key, :value) in named.entries) key: value ?? key,
+  };
+  for (final id in seenIds) {
+    if (id != null && id.isNotEmpty) names.putIfAbsent(id, () => id);
+  }
+  return [
+    for (final MapEntry(:key, :value) in names.entries)
+      Project(id: key, name: value),
+  ]..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+}
+
 class ProfileItem {
   const ProfileItem({
     required this.id,
+    this.accountId,
     this.identity,
     this.properties = const {},
     this.anonIds = const [],
@@ -63,6 +89,7 @@ class ProfileItem {
     final anonIds = data['anonIds'];
     return ProfileItem(
       id: id,
+      accountId: asText(data['accountId']),
       identity: asText(data['identity']),
       properties: asMap(data['properties']),
       anonIds: anonIds is List
@@ -73,6 +100,7 @@ class ProfileItem {
   }
 
   final String id;
+  final String? accountId;
   final String? identity;
   final Map<String, dynamic> properties;
   final List<String> anonIds;

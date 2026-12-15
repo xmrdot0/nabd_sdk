@@ -9,6 +9,7 @@ class FakeRepository implements AdminRepository {
 
   final bool admin;
   final askedFor = <List<String>>[];
+  final askedProjects = <String?>[];
 
   static const profile = ProfileItem(
     id: 'u_user_1',
@@ -18,6 +19,7 @@ class FakeRepository implements AdminRepository {
   );
   static const event = EventItem(
     id: 'e1',
+    accountId: 'ACC-SHOP',
     type: 'event',
     name: 'Product Viewed',
     identity: 'user_1',
@@ -30,16 +32,32 @@ class FakeRepository implements AdminRepository {
   Future<bool> isAdmin(String uid) async => admin;
 
   @override
-  Future<Stats> stats() async => const Stats(
-    events: 12,
+  Future<List<Project>> projects() async => const [
+    Project(id: 'ACC-SHOP', name: 'Shop app'),
+    Project(id: 'ACC-FOOD', name: 'Food app'),
+  ];
+
+  @override
+  Future<Stats> stats({String? accountId}) async => Stats(
+    events: accountId == null ? 12 : 7,
     eventsLastDay: 5,
     profiles: 3,
     identifiedProfiles: 1,
   );
 
   @override
-  Stream<List<EventItem>> watchEvents({String? name, int limit = 100}) =>
-      Stream.value([if (name == null || name == event.name) event]);
+  Stream<List<EventItem>> watchEvents({
+    String? accountId,
+    String? name,
+    int limit = 100,
+  }) {
+    askedProjects.add(accountId);
+    return Stream.value([
+      if ((name == null || name == event.name) &&
+          (accountId == null || accountId == event.accountId))
+        event,
+    ]);
+  }
 
   @override
   Stream<List<EventItem>> watchUserEvents(
@@ -51,8 +69,10 @@ class FakeRepository implements AdminRepository {
   }
 
   @override
-  Stream<List<ProfileItem>> watchProfiles({int limit = 200}) =>
-      Stream.value([profile]);
+  Stream<List<ProfileItem>> watchProfiles({
+    String? accountId,
+    int limit = 200,
+  }) => Stream.value([profile]);
 
   @override
   Stream<ProfileItem?> watchProfile(String id) => Stream.value(profile);
@@ -91,7 +111,10 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('SKU-88'), findsOneWidget);
 
-    await tester.enterText(find.byType(TextField), 'Nothing');
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Exact event name, then Enter'),
+      'Nothing',
+    );
     await tester.testTextInput.receiveAction(TextInputAction.done);
     await tester.pumpAndSettle();
     expect(find.text('No events found.'), findsOneWidget);
@@ -110,6 +133,30 @@ void main() {
 
     expect(find.text('Ahmed'), findsOneWidget);
     expect(repository.askedFor.single, ['u_user_1', 'a-1']);
+  });
+
+  testWidgets('choosing a project filters totals and events', (tester) async {
+    final repository = FakeRepository();
+    await open(tester, repository);
+    expect(find.textContaining('Shop app · user_1'), findsOneWidget);
+
+    await tester.tap(find.byType(DropdownMenu<String>));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Food app').last);
+    await tester.pumpAndSettle();
+
+    expect(repository.askedProjects.last, 'ACC-FOOD');
+    expect(find.text('7'), findsOneWidget);
+    expect(find.text('No events yet.'), findsOneWidget);
+  });
+
+  test('unnamed account IDs from the data are still listed', () {
+    final projects = mergeProjects(
+      {'ACC-A': 'Zeta', 'ACC-B': null},
+      ['ACC-A', 'ACC-C', 'ACC-C', null, ''],
+    );
+
+    expect(projects.map((p) => p.name), ['ACC-B', 'ACC-C', 'Zeta']);
   });
 
   test('badly typed data does not crash the models', () {

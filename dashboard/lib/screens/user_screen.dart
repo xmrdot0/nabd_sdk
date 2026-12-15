@@ -55,6 +55,7 @@ class _UserScreenState extends State<UserScreen> {
                   style: Theme.of(context).textTheme.headlineSmall,
                 ),
                 Text('Last seen ${formatTime(profile.lastSeen)}'),
+                Text('Account ID ${profile.accountId ?? '—'}'),
                 const SizedBox(height: 16),
                 Text('Properties', style: title),
                 if (profile.properties.isEmpty)

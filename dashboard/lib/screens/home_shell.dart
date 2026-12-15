@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../data/admin_repository.dart';
+import '../data/models.dart';
 import 'events_screen.dart';
 import 'overview_screen.dart';
 import 'user_screen.dart';
@@ -22,6 +23,10 @@ class HomeShell extends StatefulWidget {
 
 class _HomeShellState extends State<HomeShell> {
   int _index = 0;
+
+  /// Null shows all projects.
+  String? _accountId;
+  late Future<List<Project>> _projects = widget.repository.projects();
 
   void _openUser(String profileId) {
     Navigator.of(context).push(
@@ -64,15 +69,107 @@ class _HomeShellState extends State<HomeShell> {
           ),
           const VerticalDivider(width: 1),
           Expanded(
-            child: switch (_index) {
-              0 => OverviewScreen(
-                repository: repository,
-                onOpenUser: _openUser,
-              ),
-              1 => EventsScreen(repository: repository, onOpenUser: _openUser),
-              _ => UsersScreen(repository: repository, onOpenUser: _openUser),
-            },
+            child: FutureBuilder<List<Project>>(
+              future: _projects,
+              builder: (context, snapshot) {
+                final projects = snapshot.data ?? const <Project>[];
+                // Names label rows only when several projects are mixed.
+                final names = {
+                  if (_accountId == null)
+                    for (final project in projects) project.id: project.name,
+                };
+                return Column(
+                  children: [
+                    _ProjectPicker(
+                      projects: projects,
+                      selected: _accountId,
+                      error: snapshot.error,
+                      onSelected: (id) => setState(() => _accountId = id),
+                      onRefresh: () => setState(() {
+                        _projects = repository.projects();
+                      }),
+                    ),
+                    Expanded(
+                      // A new key restarts the screen's queries.
+                      child: KeyedSubtree(
+                        key: ValueKey((_index, _accountId)),
+                        child: switch (_index) {
+                          0 => OverviewScreen(
+                            repository: repository,
+                            accountId: _accountId,
+                            projectNames: names,
+                            onOpenUser: _openUser,
+                          ),
+                          1 => EventsScreen(
+                            repository: repository,
+                            accountId: _accountId,
+                            projectNames: names,
+                            onOpenUser: _openUser,
+                          ),
+                          _ => UsersScreen(
+                            repository: repository,
+                            accountId: _accountId,
+                            projectNames: names,
+                            onOpenUser: _openUser,
+                          ),
+                        },
+                      ),
+                    ),
+                  ],
+                );
+              },
+            ),
           ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ProjectPicker extends StatelessWidget {
+  const _ProjectPicker({
+    required this.projects,
+    required this.selected,
+    required this.error,
+    required this.onSelected,
+    required this.onRefresh,
+  });
+
+  final List<Project> projects;
+  final String? selected;
+  final Object? error;
+  final void Function(String? accountId) onSelected;
+  final VoidCallback onRefresh;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+      child: Row(
+        children: [
+          DropdownMenu<String>(
+            width: 300,
+            label: const Text('Project'),
+            // Empty stands for all projects.
+            initialSelection: selected ?? '',
+            requestFocusOnTap: true,
+            enableFilter: true,
+            onSelected: (id) {
+              if (id != null) onSelected(id.isEmpty ? null : id);
+            },
+            dropdownMenuEntries: [
+              const DropdownMenuEntry(value: '', label: 'All projects'),
+              for (final project in projects)
+                DropdownMenuEntry(value: project.id, label: project.name),
+            ],
+          ),
+          IconButton(
+            tooltip: 'Reload projects',
+            onPressed: onRefresh,
+            icon: const Icon(Icons.refresh),
+          ),
+          if (error != null)
+            Expanded(child: SelectableText('Could not load projects: $error')),
         ],
       ),
     );

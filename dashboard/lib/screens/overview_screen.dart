@@ -10,10 +10,14 @@ class OverviewScreen extends StatefulWidget {
   const OverviewScreen({
     super.key,
     required this.repository,
+    required this.accountId,
+    required this.projectNames,
     required this.onOpenUser,
   });
 
   final AdminRepository repository;
+  final String? accountId;
+  final Map<String, String> projectNames;
   final void Function(String profileId) onOpenUser;
 
   @override
@@ -21,10 +25,14 @@ class OverviewScreen extends StatefulWidget {
 }
 
 class _OverviewScreenState extends State<OverviewScreen> {
-  late Future<Stats> _stats = widget.repository.stats();
+  late Future<Stats> _stats = _loadStats();
   late final Stream<List<EventItem>> _events = widget.repository.watchEvents(
+    accountId: widget.accountId,
     limit: _recent,
   );
+
+  Future<Stats> _loadStats() =>
+      widget.repository.stats(accountId: widget.accountId);
 
   @override
   Widget build(BuildContext context) {
@@ -38,7 +46,7 @@ class _OverviewScreenState extends State<OverviewScreen> {
             IconButton(
               tooltip: 'Refresh totals',
               onPressed: () => setState(() {
-                _stats = widget.repository.stats();
+                _stats = _loadStats();
               }),
               icon: const Icon(Icons.refresh),
             ),
@@ -92,7 +100,11 @@ class _OverviewScreenState extends State<OverviewScreen> {
                   const SizedBox(height: 16),
                   Text('Latest activity', style: text.titleMedium),
                   for (final event in events.take(10))
-                    EventTile(event, onOpenUser: widget.onOpenUser),
+                    EventTile(
+                      event,
+                      projectName: widget.projectNames[event.accountId],
+                      onOpenUser: widget.onOpenUser,
+                    ),
                 ],
               );
             },

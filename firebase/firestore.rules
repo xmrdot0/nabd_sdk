@@ -11,6 +11,8 @@
 //   accountId, identity, anonIds[], updatedAt
 // anon/{anonId}
 //   accountId, identity, profileId, linkedAt
+// projects/{accountId}
+//   name. Names for the dashboard, added by hand in the console.
 // admins/{Firebase Auth uid}
 //   any fields. Added by hand in the console: no client can write here.
 //
@@ -118,6 +120,10 @@ service cloud.firestore {
     // An account can check whether it is an admin, and nothing more.
     match /admins/{uid} {
       allow get: if request.auth != null && request.auth.uid == uid;
+    }
+
+    match /projects/{accountId} {
+      allow read: if isAdmin();
     }
 
     match /events/{eventId} {

@@ -10,10 +10,14 @@ class UsersScreen extends StatefulWidget {
   const UsersScreen({
     super.key,
     required this.repository,
+    required this.accountId,
+    required this.projectNames,
     required this.onOpenUser,
   });
 
   final AdminRepository repository;
+  final String? accountId;
+  final Map<String, String> projectNames;
   final void Function(String profileId) onOpenUser;
 
   @override
@@ -22,7 +26,7 @@ class UsersScreen extends StatefulWidget {
 
 class _UsersScreenState extends State<UsersScreen> {
   late final Stream<List<ProfileItem>> _profiles = widget.repository
-      .watchProfiles(limit: _limit);
+      .watchProfiles(accountId: widget.accountId, limit: _limit);
   String _search = '';
   bool _identifiedOnly = true;
 
@@ -80,6 +84,7 @@ class _UsersScreenState extends State<UsersScreen> {
                       title: Text(profile.title),
                       subtitle: Text(
                         [
+                          ?widget.projectNames[profile.accountId],
                           ?profile.displayName,
                           'last seen ${formatTime(profile.lastSeen)}',
                         ].join(' · '),
