@@ -91,8 +91,11 @@ Costs and limits:
   this doesn't clash with an app's own Firebase.
 * The dashboard needs App Check too (reCAPTCHA), or it locks itself out.
 
-To prove first, with one app on a real phone: App Check on the SDK's second
-Firebase app. The plugin offers it, but its docs don't show how.
+Tried on the iOS simulator, 2026-12-16: App Check starts on the SDK's second
+Firebase app, even in a host with no Firebase of its own, and asks for a token
+for Nabd's app. Writes keep working while it fails and isn't enforced. No token
+was issued, because the App Check API is off in `nabd-phase0`. Still to prove:
+a token issued and accepted, Android, and a real phone.
 
 **Still open after stage 2:** database rules can't see *which* app is calling,
 so one genuine app could write anonymous data into another app's account. A
@@ -108,12 +111,31 @@ It closes what stage 2 leaves open. It is also the biggest job: the SDK needs
 its own offline queue, which Firestore gives us for free today. Do it when
 other companies use Nabd, or when traffic outgrows the free plan anyway.
 
-## Decisions for you
+## Decided 2026-12-16: not all the apps are ours
 
-1. **Are all the apps yours?** If yes, stage 2 is enough for now. If other
-   companies will use Nabd, plan for stage 3 from the start.
-2. **Can each app's backend return a signature at login?** Without it, anyone
-   who has the app can act as any user.
+Other companies will use Nabd, so **stage 3 is the target**, and the rules-only
+signature design in stage 2 is not worth building first: a server would replace
+it. That adds work the stages above don't cover:
+
+1. **Dashboard access per company.** Done, live since 2026-12-16: an
+   `admins` record is the owner or lists its accounts, and the rules refuse
+   everything else.
+2. **A server in front (stage 3).** It ties each app to its account and checks
+   the user signature from that company's backend, with one secret per account.
+3. **App Check is optional per company.** Linking Play Integrity needs an Owner
+   of the Nabd Cloud project, so a company would have to let us into their Play
+   Console. The signature needs none of that.
+4. **Their push keys are our responsibility.** Accept only send-only keys.
+5. **User IDs must be unique per company.** A profile is stored as
+   `u_<identity>` whatever the account, so once one company has user `42`,
+   every write for another company's user `42` is refused. Until the SDK puts
+   the account in the key, each company must prefix its IDs, as Smart Wash
+   Driver does.
+
+### Still to decide
+
+* Is the Blaze plan acceptable? Stage 3 needs it.
+* Will the other companies sign in to the dashboard themselves?
 
 ## Sources
 

@@ -197,6 +197,32 @@ class Project {
   final String name;
 }
 
+/// What a signed-in admin may see. The security rules enforce the same.
+class Access {
+  /// Every app.
+  const Access.owner() : accounts = null;
+
+  /// Only these apps.
+  const Access.company(List<String> this.accounts);
+
+  /// Null for the owner.
+  final List<String>? accounts;
+
+  bool get isOwner => accounts == null;
+}
+
+/// Reads an `admins` record. Null means this account is not an admin.
+Access? accessFrom(Map<String, dynamic>? record) {
+  if (record == null) return null;
+  if (record['owner'] == true) return const Access.owner();
+  final accounts = record['accounts'];
+  return Access.company([
+    if (accounts is List)
+      for (final id in accounts)
+        if (id is String && id.isNotEmpty) id,
+  ]);
+}
+
 /// Named projects, plus account IDs seen in the data that have no name yet.
 List<Project> mergeProjects(
   Map<String, String?> named,

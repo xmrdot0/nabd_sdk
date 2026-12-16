@@ -16,10 +16,12 @@ class HomeShell extends StatefulWidget {
   const HomeShell({
     super.key,
     required this.repository,
+    required this.access,
     required this.onSignOut,
   });
 
   final AdminRepository repository;
+  final Access access;
   final VoidCallback onSignOut;
 
   @override
@@ -32,9 +34,12 @@ class _HomeShellState extends State<HomeShell> {
   /// Kept here, so that switching pages doesn't read the events again.
   final _analytics = AnalyticsCache();
 
-  /// Null shows all projects.
-  String? _accountId;
-  late Future<List<Project>> _projects = widget.repository.projects();
+  /// Null shows all projects, which only the owner can.
+  late String? _accountId = widget.access.accounts?.first;
+  late Future<List<Project>> _projects = _loadProjects();
+
+  Future<List<Project>> _loadProjects() =>
+      widget.repository.projects(widget.access);
 
   void _openUser(String profileId) {
     Navigator.of(context).push(
@@ -112,11 +117,12 @@ class _HomeShellState extends State<HomeShell> {
                   children: [
                     _ProjectPicker(
                       projects: projects,
+                      showAll: widget.access.isOwner,
                       selected: _accountId,
                       error: snapshot.error,
                       onSelected: (id) => setState(() => _accountId = id),
                       onRefresh: () => setState(() {
-                        _projects = repository.projects();
+                        _projects = _loadProjects();
                       }),
                     ),
                     Expanded(
@@ -181,6 +187,7 @@ class _HomeShellState extends State<HomeShell> {
 class _ProjectPicker extends StatelessWidget {
   const _ProjectPicker({
     required this.projects,
+    required this.showAll,
     required this.selected,
     required this.error,
     required this.onSelected,
@@ -188,6 +195,7 @@ class _ProjectPicker extends StatelessWidget {
   });
 
   final List<Project> projects;
+  final bool showAll;
   final String? selected;
   final Object? error;
   final void Function(String? accountId) onSelected;
@@ -200,6 +208,9 @@ class _ProjectPicker extends StatelessWidget {
       child: Row(
         children: [
           DropdownMenu<String>(
+            // The names arrive after the menu is first built, and it only
+            // reads the selected one's name when it is created.
+            key: ValueKey(projects.map((p) => p.name).join('\n')),
             width: 300,
             label: const Text('Project'),
             // Empty stands for all projects.
@@ -210,7 +221,8 @@ class _ProjectPicker extends StatelessWidget {
               if (id != null) onSelected(id.isEmpty ? null : id);
             },
             dropdownMenuEntries: [
-              const DropdownMenuEntry(value: '', label: 'All projects'),
+              if (showAll)
+                const DropdownMenuEntry(value: '', label: 'All projects'),
               for (final project in projects)
                 DropdownMenuEntry(value: project.id, label: project.name),
             ],

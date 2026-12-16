@@ -8,14 +8,19 @@ import 'package:nabd_dashboard/data/rules.dart';
 import 'package:nabd_dashboard/screens/auth_gate.dart';
 
 class FakeRepository implements AdminRepository {
-  FakeRepository({this.admin = true});
+  FakeRepository({this.admin = true, this.accounts});
 
   final bool admin;
+
+  /// Null makes this the owner.
+  final List<String>? accounts;
+  final askedUserAccounts = <String?>[];
   final askedFor = <List<String>>[];
   final askedProjects = <String?>[];
 
   static const profile = ProfileItem(
     id: 'u_user_1',
+    accountId: 'ACC-SHOP',
     identity: 'user_1',
     properties: {'Name': 'Ahmed'},
     anonIds: ['a-1'],
@@ -50,12 +55,19 @@ class FakeRepository implements AdminRepository {
   );
 
   @override
-  Future<bool> isAdmin(String uid) async => admin;
+  Future<Access?> access(String uid) async {
+    if (!admin) return null;
+    final only = accounts;
+    return only == null ? const Access.owner() : Access.company(only);
+  }
 
   @override
-  Future<List<Project>> projects() async => const [
-    Project(id: 'ACC-SHOP', name: 'Shop app'),
-    Project(id: 'ACC-FOOD', name: 'Food app'),
+  Future<List<Project>> projects(Access access) async => [
+    for (final project in const [
+      Project(id: 'ACC-SHOP', name: 'Shop app'),
+      Project(id: 'ACC-FOOD', name: 'Food app'),
+    ])
+      if (access.accounts?.contains(project.id) ?? true) project,
   ];
 
   @override
@@ -100,9 +112,11 @@ class FakeRepository implements AdminRepository {
   @override
   Stream<List<EventItem>> watchUserEvents(
     List<String> profileIds, {
+    String? accountId,
     int limit = 200,
   }) {
     askedFor.add(profileIds);
+    askedUserAccounts.add(accountId);
     return Stream.value([event]);
   }
 
@@ -297,6 +311,51 @@ void main() {
     expect(find.text('Devices'), findsOneWidget);
     expect(find.text('2.4.0 (240)'), findsOneWidget);
     expect(repository.askedFor.single, ['u_user_1', 'a-1']);
+    expect(repository.askedUserAccounts.single, 'ACC-SHOP');
+  });
+
+  testWidgets('a company admin only ever asks for their own app', (
+    tester,
+  ) async {
+    final repository = FakeRepository(accounts: ['ACC-SHOP']);
+    await open(tester, repository);
+
+    expect(find.widgetWithText(TextField, 'Shop app'), findsOneWidget);
+    await tester.tap(find.byType(DropdownMenu<String>));
+    await tester.pumpAndSettle();
+    expect(find.text('All projects'), findsNothing);
+    expect(find.text('Food app'), findsNothing);
+    await tester.tap(find.text('Shop app').last);
+    await tester.pumpAndSettle();
+
+    for (final page in ['Events', 'Users', 'Campaigns', 'Overview']) {
+      await tester.tap(find.text(page));
+      await tester.pumpAndSettle();
+    }
+    expect(repository.askedProjects, isNotEmpty);
+    expect(repository.askedProjects.toSet(), {'ACC-SHOP'});
+  });
+
+  testWidgets('an admin with no apps sees no data', (tester) async {
+    await open(tester, FakeRepository(accounts: []));
+
+    expect(find.text('This account has no apps yet.'), findsOneWidget);
+    expect(find.text('uid-123'), findsOneWidget);
+    expect(find.text('All events'), findsNothing);
+  });
+
+  test('an admin record with neither field gives no app', () {
+    expect(accessFrom(null), isNull);
+    expect(accessFrom({'owner': true})!.isOwner, isTrue);
+    expect(accessFrom({'email': 'x'})!.accounts, isEmpty);
+    expect(accessFrom({'owner': 'true'})!.accounts, isEmpty);
+    expect(accessFrom({'accounts': 'ACC'})!.accounts, isEmpty);
+    expect(
+      accessFrom({
+        'accounts': ['ACC', '', 3],
+      })!.accounts,
+      ['ACC'],
+    );
   });
 
   testWidgets('choosing a project filters totals and events', (tester) async {

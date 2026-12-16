@@ -27,11 +27,15 @@ class _UserScreenState extends State<UserScreen> {
   String _eventIds = '';
 
   /// A new query is needed only when another ID gets linked to the user.
-  Stream<List<EventItem>> _eventsFor(List<String> ids) {
+  Stream<List<EventItem>> _eventsFor(ProfileItem profile) {
+    final ids = profile.eventProfileIds;
     final key = ids.join(',');
     if (_events == null || key != _eventIds) {
       _eventIds = key;
-      _events = widget.repository.watchUserEvents(ids);
+      _events = widget.repository.watchUserEvents(
+        ids,
+        accountId: profile.accountId,
+      );
     }
     return _events!;
   }
@@ -88,7 +92,7 @@ class _UserScreenState extends State<UserScreen> {
                 const SizedBox(height: 16),
                 Text('Activity', style: title),
                 StreamBuilder<List<EventItem>>(
-                  stream: _eventsFor(profile.eventProfileIds),
+                  stream: _eventsFor(profile),
                   builder: (context, snapshot) => Loaded<List<EventItem>>(
                     snapshot: snapshot,
                     builder: (events) => Column(

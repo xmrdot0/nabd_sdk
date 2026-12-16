@@ -3,13 +3,14 @@ import 'models.dart';
 
 /// The collected data, and what is published back to the apps.
 abstract interface class AdminRepository {
-  /// Whether this signed-in account may read the data.
-  Future<bool> isAdmin(String uid);
+  /// What this signed-in account may see. Null if it is not an admin.
+  Future<Access?> access(String uid);
 
   /// The apps to choose between.
-  Future<List<Project>> projects();
+  Future<List<Project>> projects(Access access);
 
-  /// A null [accountId] means all projects, here and below.
+  /// A null [accountId] means all projects, here and below. Only the owner may
+  /// leave it out: the security rules refuse it from a company admin.
   Future<Stats> stats({String? accountId});
 
   /// Newest first, updating live. [name] filters by exact event name.
@@ -29,6 +30,7 @@ abstract interface class AdminRepository {
   /// Newest first, updating live, across all of a user's IDs.
   Stream<List<EventItem>> watchUserEvents(
     List<String> profileIds, {
+    String? accountId,
     int limit = 200,
   });
 

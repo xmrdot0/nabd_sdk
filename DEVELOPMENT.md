@@ -25,9 +25,20 @@ Or, while changing the SDK and an app together: `path: ../nabd_sdk`.
 
 ## Dashboard
 
-Live at <https://nabd-phase0.web.app>. To become an admin, create an account
-there, then add a document named after the ID it shows to the `admins`
-collection in the Firebase console.
+Live at <https://nabd-phase0.web.app>. Access is given by hand in the Firebase
+console: in the `admins` collection, add a document named after the account's
+Firebase Auth ID (the dashboard shows it to anyone without access), with one of:
+
+| Field | Type | Gives |
+|---|---|---|
+| `owner` | boolean `true` | Every app |
+| `accounts` | array of account IDs | Those apps only |
+
+A record with neither gives nothing. For a company, create their user under
+Authentication → Users and list their account IDs exactly as their app passes
+them to `Nabd.init`. The security rules enforce this, not only the dashboard.
+It limits what a signed-in admin sees and changes; it does not stop someone
+with the public API key from writing fake data (see `SECURITY_PLAN.md`).
 
 Each app has its own account ID. The project list shows IDs found in the data.
 To name one, add a document to the `projects` collection in the console: the

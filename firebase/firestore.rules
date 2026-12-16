@@ -1,6 +1,7 @@
 // Phase 0 prototype. The SDK writes without signing in and never reads.
-// Admins, signed in to the dashboard, can read everything and change nothing.
-// Everything not listed here is denied, including all deletes.
+// Signed in to the dashboard, the owner can read every app's data and publish to
+// every app. A company admin can do the same for their own apps only. Neither
+// can change collected data. Everything not listed here is denied.
 //
 // events/{32 hex}        create only
 //   accountId, type (event|login), name (events), ts, receivedAt, expireAt,
@@ -40,7 +41,9 @@
 //   accountId, serviceAccount (JSON text), updatedAt. Written by admins and
 //   read only by the sendPush function. No client can read it back.
 // admins/{Firebase Auth uid}
-//   any fields. Added by hand in the console: no client can write here.
+//   owner: true (every app), or accounts: [accountId, ...] (those apps only).
+//   With neither, no access. Added by hand in the console: no client can write
+//   here.
 //
 // Known limits: anyone who has the app's API key can write data as any user,
 // and values inside props and properties are not checked one by one. The limits
@@ -50,9 +53,19 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
 
-    function isAdmin() {
-      return request.auth != null
-        && exists(/databases/$(database)/documents/admins/$(request.auth.uid));
+    // Who is signed in to the dashboard. The owner sees every app. Kept apart
+    // from isCompanyAdmin() so that the owner's queries need no app named.
+    function isOwnerAdmin() {
+      let path = /databases/$(database)/documents/admins/$(request.auth.uid);
+      return request.auth != null && exists(path)
+        && get(path).data.get('owner', false) == true;
+    }
+
+    // A company admin, for one of their own apps.
+    function isCompanyAdmin(accountId) {
+      let path = /databases/$(database)/documents/admins/$(request.auth.uid);
+      return request.auth != null && exists(path)
+        && accountId in get(path).data.get('accounts', []);
     }
 
     function isText(value, max) {
@@ -325,38 +338,45 @@ service cloud.firestore {
     }
 
     match /projects/{accountId} {
-      allow read: if isAdmin();
+      allow get: if isOwnerAdmin() || isCompanyAdmin(accountId);
+      allow list: if isOwnerAdmin();
     }
 
     // What the dashboard publishes. The SDK may read live campaigns, one at
     // a time or as a query that asks for status == 'live'.
     match /campaigns/{id} {
-      allow read: if resource.data.status == 'live' || isAdmin();
-      allow create: if isAdmin() && isValidCampaign(id);
-      allow update: if isAdmin() && isValidCampaign(id)
-        && keepsOwner()
+      allow read: if resource.data.status == 'live'
+        || isOwnerAdmin() || isCompanyAdmin(resource.data.accountId);
+      allow create: if (isOwnerAdmin() || isCompanyAdmin(request.resource.data.accountId))
+        && isValidCampaign(id);
+      // keepsOwner() stops a campaign from being moved to another app.
+      allow update: if (isOwnerAdmin() || isCompanyAdmin(resource.data.accountId))
+        && isValidCampaign(id) && keepsOwner()
         && request.resource.data.createdAt == resource.data.createdAt;
-      allow delete: if isAdmin();
+      allow delete: if isOwnerAdmin() || isCompanyAdmin(resource.data.accountId);
     }
 
     // Push. The function that sends it runs with its own rights and is not
     // subject to these rules.
     match /pushJobs/{id} {
-      allow read: if isAdmin();
-      allow create: if isAdmin() && isValidPushJob();
-      allow update: if isAdmin()
+      allow read: if isOwnerAdmin() || isCompanyAdmin(resource.data.accountId);
+      allow create: if (isOwnerAdmin() || isCompanyAdmin(request.resource.data.accountId))
+        && isValidPushJob();
+      allow update: if (isOwnerAdmin() || isCompanyAdmin(resource.data.accountId))
         && resource.data.status == 'scheduled'
         && request.resource.data.status == 'cancelled'
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status']);
 
+      // Belongs to the app of the push above it.
       match /audience/{chunk} {
-        allow read: if isAdmin();
+        allow read: if isOwnerAdmin() || isCompanyAdmin(
+          get(/databases/$(database)/documents/pushJobs/$(id)).data.accountId);
       }
     }
 
     match /pushSettings/{accountId} {
-      allow read: if isAdmin();
-      allow create, update: if isAdmin()
+      allow read: if isOwnerAdmin() || isCompanyAdmin(accountId);
+      allow create, update: if (isOwnerAdmin() || isCompanyAdmin(accountId))
         && hasShape(['accountId', 'projectId', 'clientEmail', 'updatedAt'], [])
         && request.resource.data.accountId == accountId
         && isText(request.resource.data.projectId, 200)
@@ -365,7 +385,7 @@ service cloud.firestore {
     }
 
     match /secrets/{accountId} {
-      allow create, update: if isAdmin()
+      allow create, update: if (isOwnerAdmin() || isCompanyAdmin(accountId))
         && hasShape(['accountId', 'serviceAccount', 'updatedAt'], [])
         && request.resource.data.accountId == accountId
         && isText(request.resource.data.serviceAccount, 10000)
@@ -374,26 +394,28 @@ service cloud.firestore {
 
     match /config/{accountId} {
       allow get: if true;
-      allow list: if isAdmin();
-      allow create: if isAdmin() && isValidConfig(accountId);
-      allow update: if isAdmin() && isValidConfig(accountId) && keepsOwner();
+      allow list: if isOwnerAdmin();
+      allow create: if (isOwnerAdmin() || isCompanyAdmin(accountId))
+        && isValidConfig(accountId);
+      allow update: if (isOwnerAdmin() || isCompanyAdmin(accountId))
+        && isValidConfig(accountId) && keepsOwner();
     }
 
     match /events/{eventId} {
-      allow read: if isAdmin();
+      allow read: if isOwnerAdmin() || isCompanyAdmin(resource.data.accountId);
       allow create: if eventId.matches('^[0-9a-f]{32}$') && isValidEvent()
         && hasSaneTimes();
     }
 
     match /profiles/{profileId} {
-      allow read: if isAdmin();
+      allow read: if isOwnerAdmin() || isCompanyAdmin(resource.data.accountId);
       allow create: if isValidProfile(profileId);
       allow update: if isValidProfile(profileId) && keepsOwner()
         && keepsProfile();
     }
 
     match /identities/{key} {
-      allow read: if isAdmin();
+      allow read: if isOwnerAdmin() || isCompanyAdmin(resource.data.accountId);
       allow create: if isValidIdentity(key);
       allow update: if isValidIdentity(key) && keepsOwner()
         && growsByOne('anonIds');
@@ -401,7 +423,7 @@ service cloud.firestore {
 
     // An anonymous ID can be linked to one user only.
     match /anon/{anonId} {
-      allow read: if isAdmin();
+      allow read: if isOwnerAdmin() || isCompanyAdmin(resource.data.accountId);
       allow create: if isValidAnonLink(anonId);
       // Signing in again only refreshes the time.
       allow update: if isValidAnonLink(anonId)

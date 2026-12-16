@@ -19,13 +19,22 @@ class FirestoreAdminRepository implements AdminRepository {
       _db.collection('profiles');
 
   @override
-  Future<bool> isAdmin(String uid) async {
+  Future<Access?> access(String uid) async {
     final doc = await _db.doc('admins/$uid').get();
-    return doc.exists;
+    return accessFrom(doc.data());
   }
 
   @override
-  Future<List<Project>> projects() async {
+  Future<List<Project>> projects(Access access) async {
+    // A company admin may not list apps, only look up their own by ID.
+    if (access.accounts case final accounts?) {
+      final docs = await Future.wait([
+        for (final id in accounts) _db.doc('projects/$id').get(),
+      ]);
+      return mergeProjects({
+        for (final doc in docs) doc.id: asText(doc.data()?['name']),
+      }, const []);
+    }
     final (named, recent) = await (
       _db.collection('projects').get(),
       _profiles.orderBy('lastSeen', descending: true).limit(500).get(),
@@ -105,6 +114,7 @@ class FirestoreAdminRepository implements AdminRepository {
   @override
   Stream<List<EventItem>> watchUserEvents(
     List<String> profileIds, {
+    String? accountId,
     int limit = 200,
   }) {
     // The user's own ID comes first, then the most recently linked ones.
@@ -115,7 +125,7 @@ class FirestoreAdminRepository implements AdminRepository {
             ...profileIds.sublist(profileIds.length - maxIdsPerQuery + 1),
           ];
     return _asEvents(
-      _events
+      _inProject(_events, accountId)
           .where('profileId', whereIn: ids)
           .orderBy('ts', descending: true)
           .limit(limit),

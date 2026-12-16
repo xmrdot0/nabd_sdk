@@ -2,6 +2,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 
 import '../data/admin_repository.dart';
+import '../data/models.dart';
 import 'home_shell.dart';
 import 'login_screen.dart';
 
@@ -61,21 +62,24 @@ class AdminGate extends StatefulWidget {
 }
 
 class _AdminGateState extends State<AdminGate> {
-  late Future<bool> _isAdmin = widget.repository.isAdmin(widget.uid);
+  late Future<Access?> _access = widget.repository.access(widget.uid);
 
   @override
   Widget build(BuildContext context) {
-    return FutureBuilder<bool>(
-      future: _isAdmin,
+    return FutureBuilder<Access?>(
+      future: _access,
       builder: (context, snapshot) {
         if (snapshot.connectionState != ConnectionState.done) {
           return const Scaffold(
             body: Center(child: CircularProgressIndicator()),
           );
         }
-        if (snapshot.data ?? false) {
+        final access = snapshot.data;
+        // A company admin with no app listed has nothing to see yet.
+        if (access != null && (access.accounts?.isNotEmpty ?? true)) {
           return HomeShell(
             repository: widget.repository,
+            access: access,
             onSignOut: widget.onSignOut,
           );
         }
@@ -88,10 +92,14 @@ class _AdminGateState extends State<AdminGate> {
                 spacing: 12,
                 children: [
                   const Icon(Icons.lock_outline, size: 48),
-                  const Text('This account is not an admin yet.'),
+                  Text(
+                    access == null
+                        ? 'This account is not an admin yet.'
+                        : 'This account has no apps yet.',
+                  ),
                   const Text(
-                    'In the Firebase console, open Firestore and add a '
-                    'document to the "admins" collection with this ID:',
+                    'Ask the owner of this dashboard to give it access, and '
+                    'send them this ID:',
                     textAlign: TextAlign.center,
                   ),
                   SelectableText(
@@ -102,7 +110,7 @@ class _AdminGateState extends State<AdminGate> {
                     SelectableText('Error: ${snapshot.error}'),
                   FilledButton(
                     onPressed: () => setState(() {
-                      _isAdmin = widget.repository.isAdmin(widget.uid);
+                      _access = widget.repository.access(widget.uid);
                     }),
                     child: const Text('Check again'),
                   ),
