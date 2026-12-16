@@ -5,6 +5,7 @@ const assert = require('node:assert');
 const { initializeApp } = require('firebase-admin/app');
 const { getFirestore, Timestamp } = require('firebase-admin/firestore');
 const { processJob, buildMessage, safeError } = require('../lib/push');
+const { groupFor } = require('../lib/groups');
 
 const emulator = process.env.FIRESTORE_EMULATOR_HOST;
 const skip = emulator ? false : 'needs the Firestore emulator';
@@ -144,4 +145,55 @@ test('messages only carry https images and string data', () => {
 test('errors never contain a key', () => {
   const text = safeError(new Error('bad -----BEGIN PRIVATE KEY-----\nMIIabc\n-----END PRIVATE KEY----- here'));
   assert.ok(!text.includes('MIIabc'));
+});
+
+test('groups: stable per user, and close to the shares asked for', () => {
+  const count = { control: 0, a: 0, b: 0 };
+  for (let i = 0; i < 4000; i++) {
+    const options = { holdout: 20, hasB: true };
+    const group = groupFor('job-1', `u_${i}`, options);
+    assert.strictEqual(groupFor('job-1', `u_${i}`, options), group);
+    count[group]++;
+  }
+  assert.ok(count.control > 700 && count.control < 900, `control ${count.control}`);
+  assert.ok(count.a > 1450 && count.a < 1750, `a ${count.a}`);
+  assert.ok(count.b > 1450 && count.b < 1750, `b ${count.b}`);
+  assert.strictEqual(groupFor('job-1', 'u_1'), 'a');
+});
+
+const audienceOf = async (jobId) => {
+  const groups = {};
+  for (const doc of (await db.collection(`pushJobs/${jobId}/audience`).get()).docs) {
+    (groups[doc.get('group')] ||= []).push(...doc.get('ids'));
+  }
+  return groups;
+};
+
+test('a test sends each group its own message, and none to control', { skip }, async () => {
+  const profiles = {};
+  for (let i = 0; i < 60; i++) profiles[`p${i}`] = { devices: { d: device(`TOK${i}`, 1) } };
+  const { account, jobId } = await setup({
+    profiles, job: { titleB: 'Yo', bodyB: 'Again', holdout: 30, goal: 'Buy', goalHours: 24 },
+  });
+  const messaging = fakeMessaging();
+  const result = await processJob({ db, jobId, messagingFor: async () => messaging });
+  const groups = await audienceOf(jobId);
+
+  assert.ok(groups.control.length > 0 && groups.a.length > 0 && groups.b.length > 0);
+  assert.strictEqual(groups.control.length + groups.a.length + groups.b.length, 60);
+  assert.strictEqual(result.heldOut, groups.control.length);
+  assert.strictEqual(result.targeted, groups.a.length + groups.b.length);
+  assert.strictEqual(messaging.sent.length, result.targeted);
+
+  const tokenOf = (id) => `TOK${id.slice(`${account}-p`.length)}`;
+  const titles = new Map(messaging.sent.map((m) => [m.token, m.notification.title]));
+  for (const id of groups.a) assert.strictEqual(titles.get(tokenOf(id)), 'Hi');
+  for (const id of groups.b) assert.strictEqual(titles.get(tokenOf(id)), 'Yo');
+  for (const id of groups.control) assert.strictEqual(titles.has(tokenOf(id)), false);
+});
+
+test('a plain push records no audience', { skip }, async () => {
+  const { jobId } = await setup({ profiles: { a: { devices: { d: device('PLAIN', 1) } } } });
+  await processJob({ db, jobId, messagingFor: async () => fakeMessaging() });
+  assert.deepStrictEqual(await audienceOf(jobId), {});
 });

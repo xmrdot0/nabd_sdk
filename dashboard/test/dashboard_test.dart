@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nabd_dashboard/data/admin_repository.dart';
+import 'package:nabd_dashboard/data/experiment.dart';
 import 'package:nabd_dashboard/data/models.dart';
 import 'package:nabd_dashboard/data/rules.dart';
 import 'package:nabd_dashboard/screens/auth_gate.dart';
@@ -179,10 +180,43 @@ class FakeRepository implements AdminRepository {
   final cancelled = <String>[];
 
   @override
+  Future<PushData> pushData(String accountId, PushJobItem job) async =>
+      PushData(
+        audience: {
+          'a': {for (var i = 0; i < 100; i++) 'a$i'},
+          'control': {for (var i = 0; i < 100; i++) 'c$i'},
+        },
+        goals: [
+          for (final (prefix, count) in [('a', 30), ('c', 5)])
+            for (var i = 0; i < count; i++)
+              EventItem(
+                id: 'g$prefix$i',
+                type: 'event',
+                name: 'Order Placed',
+                profileId: '$prefix$i',
+                anonId: '$prefix$i',
+                ts: DateTime(2026, 1, 1, 13),
+              ),
+        ],
+      );
+
+  @override
   Future<void> cancelPush(String id) async => cancelled.add(id);
 
   @override
   Stream<List<PushJobItem>> watchPushJobs(String accountId) => Stream.value([
+    PushJobItem(
+      id: 'j3',
+      title: 'Test offer',
+      body: 'Body',
+      status: 'done',
+      targeted: 100,
+      sent: 100,
+      holdout: 50,
+      heldOut: 100,
+      goal: 'Order Placed',
+      startedAt: DateTime(2026, 1, 1, 12),
+    ),
     PushJobItem(
       id: 'j2',
       title: 'Weekend offer',
@@ -411,6 +445,9 @@ void main() {
     expect(find.textContaining('Not connected'), findsOneWidget);
 
     Future<void> reach(Finder finder) async {
+      // A focused field scrolls itself back into view.
+      FocusManager.instance.primaryFocus?.unfocus();
+      await tester.pumpAndSettle();
       await tester.ensureVisible(finder);
       await tester.pumpAndSettle();
     }
@@ -482,6 +519,66 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Cancel this push'));
     expect(repository.cancelled, ['j2']);
+  });
+
+  testWidgets('push: an A/B test with a control group, and its results', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1400, 2600);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final repository = FakeRepository();
+    await open(tester, repository);
+    await tester.tap(find.byType(DropdownMenu<String>));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Shop app').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Push'));
+    await tester.pumpAndSettle();
+
+    Future<void> write(String label, String text) =>
+        tester.enterText(find.widgetWithText(TextField, label), text);
+    Future<void> send() async {
+      await tester.tap(find.text('Send'));
+      await tester.pumpAndSettle();
+    }
+
+    await write('Title', 'Hello');
+    await write('Message', 'World');
+    await tester.tap(find.text('None'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('20%').last);
+    await tester.pumpAndSettle();
+    await send();
+    expect(find.textContaining('Name a goal event'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pumpAndSettle();
+
+    await write('Goal event (optional)', 'Order Placed');
+    await tester.tap(find.text('Test a second message (A/B)'));
+    await tester.pumpAndSettle();
+    await write('Title B', 'Hi');
+    await write('Message B', 'There');
+    await send();
+    expect(
+      find.textContaining('About 20% of them get nothing'),
+      findsOneWidget,
+    );
+    await tester.tap(find.widgetWithText(FilledButton, 'Send').last);
+    await tester.pumpAndSettle();
+
+    final push = repository.queued.single;
+    expect((push.titleB, push.bodyB), ('Hi', 'There'));
+    expect((push.holdout, push.goal, push.goalHours), (20, 'Order Placed', 24));
+
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Test offer'));
+    await tester.pumpAndSettle();
+    expect(find.text('No push (control)'), findsOneWidget);
+    expect(find.text('30.0%'), findsOneWidget);
+    expect(find.text('5.0%'), findsOneWidget);
+    expect(find.textContaining('A did better'), findsOneWidget);
   });
 
   test('a service account file is checked, and never quoted back', () {

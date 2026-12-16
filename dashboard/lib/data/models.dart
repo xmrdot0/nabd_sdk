@@ -522,7 +522,23 @@ class PushDraft {
     this.data = const {},
     this.rules = const RuleSet(),
     this.sendAt,
+    this.titleB = '',
+    this.bodyB = '',
+    this.holdout = 0,
+    this.goal = '',
+    this.goalHours = 24,
   });
+
+  /// A second message to compare with. Empty: no comparison.
+  final String titleB;
+  final String bodyB;
+
+  /// Percent of the audience that gets nothing, to compare with.
+  final int holdout;
+
+  /// The event that counts as success, within [goalHours] of the push.
+  final String goal;
+  final int goalHours;
 
   /// Null sends it now.
   final DateTime? sendAt;
@@ -547,6 +563,13 @@ class PushJobItem {
     this.error,
     this.createdAt,
     this.sendAt,
+    this.startedAt,
+    this.titleB,
+    this.bodyB,
+    this.holdout = 0,
+    this.heldOut = 0,
+    this.goal,
+    this.goalHours = 24,
   });
 
   factory PushJobItem.fromMap(String id, Map<String, dynamic> data) {
@@ -564,6 +587,13 @@ class PushJobItem {
       error: asText(data['error']),
       createdAt: asDate(data['createdAt']),
       sendAt: asDate(data['sendAt']),
+      startedAt: asDate(data['startedAt']),
+      titleB: asText(data['titleB']),
+      bodyB: asText(data['bodyB']),
+      holdout: data['holdout'] is int ? data['holdout'] as int : 0,
+      heldOut: count('heldOut'),
+      goal: asText(data['goal']),
+      goalHours: data['goalHours'] is int ? data['goalHours'] as int : 24,
     );
   }
 
@@ -572,6 +602,18 @@ class PushJobItem {
   final String body;
   final String status; // scheduled, cancelled, queued, sending, done or failed
   final DateTime? sendAt;
+
+  /// When the sender began. The goal is counted from here.
+  final DateTime? startedAt;
+  final String? titleB;
+  final String? bodyB;
+  final int holdout;
+  final int heldOut;
+  final String? goal;
+  final int goalHours;
+
+  /// Whether the sender recorded who got what.
+  bool get isTest => titleB != null || holdout > 0 || goal != null;
   final int targeted;
   final int sent;
   final int failed;

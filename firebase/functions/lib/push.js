@@ -1,9 +1,11 @@
 'use strict';
 const { FieldPath, FieldValue } = require('firebase-admin/firestore');
 const { collectTargets } = require('./audience');
+const { groupFor } = require('./groups');
 
 const MAX_PROFILES = 5000; // Read per job. Raise once campaigns are batched.
 const BATCH = 500; // What FCM accepts in one sendEach call.
+const IDS_PER_DOC = 500; // Keeps an audience document under Firestore's 1 MB.
 const DEAD_TOKEN_CODES = new Set([
   'messaging/registration-token-not-registered',
   'messaging/invalid-registration-token',
@@ -31,6 +33,22 @@ function buildMessage(job, jobId, token) {
     android: { priority: 'high' },
     apns: { payload: { aps: { sound: 'default' } } },
   };
+}
+
+/** Who was in which group, so that the dashboard can compare them later. */
+async function saveAudience(ref, accountId, targets) {
+  const groups = new Map();
+  for (const { group, profileId } of targets) {
+    if (!groups.has(group)) groups.set(group, new Set());
+    groups.get(group).add(profileId);
+  }
+  for (const [group, set] of groups) {
+    const ids = [...set];
+    for (let i = 0; i < ids.length; i += IDS_PER_DOC) {
+      await ref.collection('audience').doc(`${group}-${i / IDS_PER_DOC}`)
+        .set({ accountId, group, ids: ids.slice(i, i + IDS_PER_DOC) });
+    }
+  }
 }
 
 /** Leaves out anything that could contain a key. */
@@ -80,13 +98,22 @@ async function processJob({ db, jobId, messagingFor, maxAgeMs = null, now = Date
     const snapshot = await db.collection('profiles')
       .where('accountId', '==', job.accountId).limit(MAX_PROFILES).get();
     const profiles = snapshot.docs.map((d) => ({ id: d.id, path: d.ref.path, data: d.data() }));
-    const targets = collectTargets(profiles, job.where);
+    const hasB = typeof job.titleB === 'string' && typeof job.bodyB === 'string';
+    const holdout = Number.isInteger(job.holdout) ? job.holdout : 0;
+    const everyone = collectTargets(profiles, job.where)
+      .map((t) => ({ ...t, group: groupFor(jobId, t.profileId, { holdout, hasB }) }));
+    // Saved before sending: a crash halfway must not lose who was chosen.
+    if (hasB || holdout > 0 || job.goal) await saveAudience(ref, job.accountId, everyone);
+    const targets = everyone.filter((t) => t.group !== 'control');
     result.targeted = targets.length;
+    if (holdout > 0) result.heldOut = everyone.length - targets.length;
     result.truncated = snapshot.size >= MAX_PROFILES;
+    const second = hasB ? { ...job, title: job.titleB, body: job.bodyB } : job;
 
     for (let i = 0; i < targets.length; i += BATCH) {
       const chunk = targets.slice(i, i + BATCH);
-      const response = await messaging.sendEach(chunk.map((t) => buildMessage(job, jobId, t.token)));
+      const response = await messaging.sendEach(
+        chunk.map((t) => buildMessage(t.group === 'b' ? second : job, jobId, t.token)));
       for (const [n, r] of response.responses.entries()) {
         if (r.success) { result.sent++; continue; }
         result.failed++;

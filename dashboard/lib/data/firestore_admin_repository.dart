@@ -2,6 +2,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 
 import 'admin_repository.dart';
+import 'experiment.dart';
 import 'models.dart';
 
 /// Firestore accepts at most this many values in a `whereIn` filter.
@@ -292,6 +293,15 @@ class FirestoreAdminRepository implements AdminRepository {
       if (draft.imageUrl.isNotEmpty) 'imageUrl': draft.imageUrl,
       if (draft.data.isNotEmpty) 'data': draft.data,
       if (!draft.rules.isEmpty) 'where': draft.rules.toMap(),
+      if (draft.titleB.isNotEmpty) ...{
+        'titleB': draft.titleB,
+        'bodyB': draft.bodyB,
+      },
+      if (draft.holdout > 0) 'holdout': draft.holdout,
+      if (draft.goal.isNotEmpty) ...{
+        'goal': draft.goal,
+        'goalHours': draft.goalHours,
+      },
       if (draft.sendAt == null)
         'status': 'queued'
       else ...{
@@ -324,6 +334,50 @@ class FirestoreAdminRepository implements AdminRepository {
           );
           return all;
         });
+  }
+
+  @override
+  Future<PushData> pushData(String accountId, PushJobItem job) async {
+    final sent = job.startedAt ?? job.createdAt ?? DateTime.now();
+    Future<List<EventItem>> events(String name, DateTime? until) async {
+      var query = _events
+          .where('accountId', isEqualTo: accountId)
+          .where('name', isEqualTo: name)
+          .where(
+            'ts',
+            isGreaterThanOrEqualTo: Timestamp.fromDate(
+              sent.subtract(clockSlack),
+            ),
+          );
+      if (until != null) {
+        query = query.where(
+          'ts',
+          isLessThanOrEqualTo: Timestamp.fromDate(until),
+        );
+      }
+      final snapshot = await query
+          .orderBy('ts', descending: true)
+          .limit(pushEventLimit)
+          .get();
+      return [
+        for (final doc in snapshot.docs)
+          EventItem.fromMap(doc.id, _plain(doc.data())),
+      ];
+    }
+
+    final goal = job.goal;
+    final (audience, opens, goals) = await (
+      _db.collection('pushJobs/${job.id}/audience').get(),
+      events('Notification Clicked', null),
+      goal == null
+          ? Future.value(<EventItem>[])
+          : events(goal, sent.add(Duration(hours: job.goalHours))),
+    ).wait;
+    return PushData(
+      audience: audienceFrom([for (final doc in audience.docs) doc.data()]),
+      opens: opens,
+      goals: goals,
+    );
   }
 
   Stream<List<EventItem>> _asEvents(Query<Map<String, dynamic>> query) {

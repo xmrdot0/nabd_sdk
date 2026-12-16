@@ -29,6 +29,23 @@ Pushes go out only while it is running.
    sender is running at that time, or within the 60 minutes after it. With
    `worker:once` in a cron job, run it every few minutes.
 
+## Testing a message (A/B and control group)
+
+In the dashboard, under **Push**:
+
+* **Test a second message (A/B)** sends message A to half the audience and B to
+  the other half.
+* **Control group** holds a share of the audience back: they get nothing. It
+  shows whether pushing is better than not pushing, and needs a goal event.
+* **Goal event** is the event that means it worked, such as `Order Placed`,
+  counted for the chosen time after sending.
+
+Open the push in **History** to compare. A winner is named only when the
+difference is unlikely to be chance, which needs at least 30 users per group
+and a few who did the goal. One user is in one group on all their phones.
+Restart the sender program after updating it: an older one ignores the control
+group and sends message A to everyone.
+
 ## B. Blaze: runs without your computer
 
 Cloud Functions need billing. In the Firebase console of `nabd-phase0`:

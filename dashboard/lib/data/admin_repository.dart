@@ -1,3 +1,4 @@
+import 'experiment.dart';
 import 'models.dart';
 
 /// The collected data, and what is published back to the apps.
@@ -71,4 +72,7 @@ abstract interface class AdminRepository {
   Future<void> cancelPush(String id);
 
   Stream<List<PushJobItem>> watchPushJobs(String accountId);
+
+  /// What is needed to compare the groups of a test push.
+  Future<PushData> pushData(String accountId, PushJobItem job);
 }

@@ -27,9 +27,12 @@
 //   SDK reads. No secrets in here.
 // pushJobs/{id}
 //   accountId, title, body, imageUrl?, data{}?, where{}?, status, sendAt?,
+//   titleB?, bodyB?, holdout?, goal?, goalHours? (a test of the message),
 //   createdAt, createdBy. Admins create them as 'queued', or as 'scheduled' with
 //   a sendAt; the sender does the rest (status, result, error). The only change
 //   a client can make is cancelling one that is still scheduled.
+// pushJobs/{id}/audience/{chunk}
+//   accountId, group, ids[]. Who was in which group. The sender writes it.
 // pushSettings/{accountId}
 //   accountId, projectId, clientEmail, updatedAt. Which Firebase project sends
 //   the app's push. Nothing secret.
@@ -176,7 +179,16 @@ service cloud.firestore {
       let d = request.resource.data;
       return hasShape(
           ['accountId', 'title', 'body', 'status', 'createdAt', 'createdBy'],
-          ['imageUrl', 'data', 'where', 'sendAt'])
+          ['imageUrl', 'data', 'where', 'sendAt', 'titleB', 'bodyB',
+           'holdout', 'goal', 'goalHours'])
+        && ('titleB' in d) == ('bodyB' in d)
+        && (!('titleB' in d) || (isText(d.titleB, 100) && isText(d.bodyB, 500)))
+        && (!('holdout' in d)
+              || (d.holdout is int && d.holdout >= 1 && d.holdout <= 50))
+        && ('goal' in d) == ('goalHours' in d)
+        && (!('goal' in d)
+              || (isText(d.goal, 120) && d.goalHours is int
+                  && d.goalHours >= 1 && d.goalHours <= 720))
         && hasValidAccount()
         && isText(d.title, 100)
         && isText(d.body, 500)
@@ -303,6 +315,10 @@ service cloud.firestore {
         && resource.data.status == 'scheduled'
         && request.resource.data.status == 'cancelled'
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status']);
+
+      match /audience/{chunk} {
+        allow read: if isAdmin();
+      }
     }
 
     match /pushSettings/{accountId} {

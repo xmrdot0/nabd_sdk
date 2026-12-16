@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../data/admin_repository.dart';
+import '../data/experiment.dart';
 import '../data/models.dart';
 import '../data/rules.dart';
 import '../widgets/common.dart';
@@ -41,6 +42,12 @@ class _PushScreenState extends State<PushScreen> {
   RuleSet _rules = const RuleSet();
   bool _sending = false;
   bool _later = false;
+  bool _twoMessages = false;
+  final _titleB = TextEditingController();
+  final _bodyB = TextEditingController();
+  final _goal = TextEditingController();
+  int _goalHours = 24;
+  int _holdout = 0;
   DateTime _sendAt = _tomorrowMorning();
 
   static DateTime _tomorrowMorning() {
@@ -86,7 +93,16 @@ class _PushScreenState extends State<PushScreen> {
 
   @override
   void dispose() {
-    for (final c in [_title, _body, _image, _link, _data]) {
+    for (final c in [
+      _title,
+      _body,
+      _image,
+      _link,
+      _data,
+      _titleB,
+      _bodyB,
+      _goal,
+    ]) {
       c.dispose();
     }
     super.dispose();
@@ -164,6 +180,14 @@ class _PushScreenState extends State<PushScreen> {
     if (_later && _sendAt.isAfter(DateTime.now().add(_furthest))) {
       return 'Choose a time within ${_furthest.inDays} days.';
     }
+    if (_twoMessages) {
+      if (_titleB.text.trim().isEmpty) return 'Write a title for message B.';
+      if (_bodyB.text.trim().isEmpty) return 'Write message B.';
+    }
+    if (_holdout > 0 && _goal.text.trim().isEmpty) {
+      return 'Name a goal event, or there is nothing to compare the control '
+          'group with.';
+    }
     final image = _image.text.trim();
     if (image.isNotEmpty && !image.startsWith('https://')) {
       return 'The image must be an https link.';
@@ -189,10 +213,15 @@ class _PushScreenState extends State<PushScreen> {
               : 'Schedule for ${_minute(sendAt)}?',
         ),
         content: Text(
-          sendAt == null
-              ? 'A push cannot be taken back once it is sent.'
-              : 'Who gets it is decided at that moment. The sender must be '
-                    'running then. You can cancel it until it starts.',
+          [
+            if (sendAt == null)
+              'A push cannot be taken back once it is sent.'
+            else
+              'Who gets it is decided at that moment. The sender must be '
+                  'running then. You can cancel it until it starts.',
+            if (_holdout > 0)
+              'About $_holdout% of them get nothing (control group).',
+          ].join(' '),
         ),
         actions: [
           TextButton(
@@ -227,11 +256,24 @@ class _PushScreenState extends State<PushScreen> {
           data: data,
           rules: _rules,
           sendAt: sendAt,
+          titleB: _twoMessages ? _titleB.text.trim() : '',
+          bodyB: _twoMessages ? _bodyB.text.trim() : '',
+          holdout: _holdout,
+          goal: _goal.text.trim(),
+          goalHours: _goalHours,
         ),
       );
       if (!mounted) return;
       _title.clear();
       _body.clear();
+      _titleB.clear();
+      _bodyB.clear();
+      _goal.clear();
+      // A test is chosen each time, never carried over to the next push.
+      setState(() {
+        _twoMessages = false;
+        _holdout = 0;
+      });
       _say(
         sendAt == null
             ? 'Queued. It goes out within seconds: see History below.'
@@ -331,6 +373,72 @@ class _PushScreenState extends State<PushScreen> {
               border: OutlineInputBorder(),
             ),
           ),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Test a second message (A/B)'),
+            subtitle: const Text(
+              'Half get the message above, half get this one.',
+            ),
+            value: _twoMessages,
+            onChanged: (on) => setState(() => _twoMessages = on),
+          ),
+          if (_twoMessages) ...[
+            TextField(
+              controller: _titleB,
+              decoration: const InputDecoration(
+                labelText: 'Title B',
+                border: OutlineInputBorder(),
+              ),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: _bodyB,
+              minLines: 2,
+              maxLines: 5,
+              decoration: const InputDecoration(
+                labelText: 'Message B',
+                border: OutlineInputBorder(),
+              ),
+            ),
+          ],
+          const SizedBox(height: 16),
+          Text('Measure', style: Theme.of(context).textTheme.titleMedium),
+          const SizedBox(height: 8),
+          TextField(
+            controller: _goal,
+            decoration: const InputDecoration(
+              labelText: 'Goal event (optional)',
+              helperText:
+                  'The exact name of the event that means it worked, such as '
+                  'Order Placed',
+              border: OutlineInputBorder(),
+            ),
+          ),
+          const SizedBox(height: 12),
+          Wrap(
+            spacing: 24,
+            runSpacing: 8,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              _Pick(
+                label: 'Goal counts for',
+                value: _goalHours,
+                options: const {
+                  1: '1 hour',
+                  24: '1 day',
+                  72: '3 days',
+                  168: '7 days',
+                },
+                onChanged: (v) => setState(() => _goalHours = v),
+              ),
+              _Pick(
+                label: 'Control group',
+                value: _holdout,
+                options: const {0: 'None', 10: '10%', 20: '20%', 50: '50%'},
+                onChanged: (v) => setState(() => _holdout = v),
+              ),
+            ],
+          ),
           const SizedBox(height: 16),
           Text('Who', style: Theme.of(context).textTheme.titleMedium),
           const Text('No conditions means every phone that allowed push.'),
@@ -394,7 +502,8 @@ class _PushScreenState extends State<PushScreen> {
                       profiles == null
                           ? 'Counting…'
                           : 'Reaches about $reach phone${reach == 1 ? '' : 's'} '
-                                '(of the 500 most recent users)',
+                                '(of the 500 most recent users)'
+                                '${_holdout > 0 ? ', before holding back $_holdout%' : ''}',
                     ),
                   ),
                 ],
@@ -491,7 +600,8 @@ class _JobTile extends StatelessWidget {
       expandedCrossAxisAlignment: CrossAxisAlignment.start,
       childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
       children: [
-        Text(job.body),
+        Text(job.titleB == null ? job.body : 'A: ${job.title}. ${job.body}'),
+        if (job.titleB != null) Text('B: ${job.titleB}. ${job.bodyB}'),
         const SizedBox(height: 8),
         if (_waitingTooLong)
           const Text(
@@ -511,8 +621,11 @@ class _JobTile extends StatelessWidget {
             'sent': job.sent,
             'failed': job.failed,
             'dead tokens removed': job.removed,
+            if (job.holdout > 0) 'held back (control)': job.heldOut,
           }),
-        if (job.status == 'done')
+        if (job.status == 'done' && job.isTest)
+          _Results(job: job, repository: repository, accountId: accountId),
+        if (job.status == 'done' && !job.isTest)
           FutureBuilder<CampaignStats>(
             future: repository.campaignStats(accountId, job.id),
             builder: (context, snapshot) {
@@ -525,6 +638,142 @@ class _JobTile extends StatelessWidget {
             },
           ),
       ],
+    );
+  }
+}
+
+class _Pick extends StatelessWidget {
+  const _Pick({
+    required this.label,
+    required this.value,
+    required this.options,
+    required this.onChanged,
+  });
+
+  final String label;
+  final int value;
+  final Map<int, String> options;
+  final void Function(int value) onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(label),
+        const SizedBox(width: 8),
+        DropdownButton<int>(
+          value: value,
+          items: [
+            for (final MapEntry(:key, value: text) in options.entries)
+              DropdownMenuItem(value: key, child: Text(text)),
+          ],
+          onChanged: (v) {
+            if (v != null) onChanged(v);
+          },
+        ),
+      ],
+    );
+  }
+}
+
+/// How the groups of a test did. Read when the push is opened in the history.
+class _Results extends StatefulWidget {
+  const _Results({
+    required this.job,
+    required this.repository,
+    required this.accountId,
+  });
+
+  final PushJobItem job;
+  final AdminRepository repository;
+  final String accountId;
+
+  @override
+  State<_Results> createState() => _ResultsState();
+}
+
+class _ResultsState extends State<_Results> {
+  late Future<PushData> _data = _load();
+
+  Future<PushData> _load() =>
+      widget.repository.pushData(widget.accountId, widget.job);
+
+  @override
+  Widget build(BuildContext context) {
+    final job = widget.job;
+    final goal = job.goal;
+    final ends = job.startedAt?.add(Duration(hours: job.goalHours));
+    return FutureBuilder<PushData>(
+      future: _data,
+      builder: (context, snapshot) => Loaded<PushData>(
+        snapshot: snapshot,
+        builder: (data) {
+          final groups = compareGroups(data, job);
+          Widget cell(String text, {bool bold = false}) => Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+            child: Text(
+              text,
+              style: bold ? const TextStyle(fontWeight: FontWeight.w600) : null,
+            ),
+          );
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const SizedBox(height: 8),
+              Table(
+                defaultColumnWidth: const IntrinsicColumnWidth(),
+                children: [
+                  TableRow(
+                    children: [
+                      for (final head in [
+                        'Group',
+                        'Users',
+                        'Opened',
+                        if (goal != null) 'Did "$goal"',
+                        if (goal != null) 'Rate',
+                      ])
+                        cell(head, bold: true),
+                    ],
+                  ),
+                  for (final g in groups)
+                    TableRow(
+                      children: [
+                        cell(g.label),
+                        cell('${g.users}'),
+                        cell(g.group == controlGroup ? '—' : '${g.opened}'),
+                        if (goal != null) cell('${g.converted}'),
+                        if (goal != null)
+                          cell('${(g.rate * 100).toStringAsFixed(1)}%'),
+                      ],
+                    ),
+                ],
+              ),
+              if (goal != null) ...[
+                const SizedBox(height: 8),
+                if (ends != null && DateTime.now().isBefore(ends))
+                  Text(
+                    'Still counting until ${_minute(ends)}. Don\'t decide yet.',
+                  )
+                else
+                  for (final line in conclusions(groups)) Text(line),
+              ],
+              if (data.truncated)
+                const Text(
+                  'Only the newest $pushEventLimit events were read, so the '
+                  'counts are too low.',
+                ),
+              TextButton.icon(
+                onPressed: () => setState(() {
+                  _data = _load();
+                }),
+                icon: const Icon(Icons.refresh),
+                label: const Text('Refresh results'),
+              ),
+            ],
+          );
+        },
+      ),
     );
   }
 }
