@@ -330,7 +330,18 @@ class ProfileItem {
 
   /// Events before login were saved under the anonymous IDs, so a user's
   /// history is spread over all of these.
-  List<String> get eventProfileIds => {id, ...anonIds}.toList();
+  ///
+  /// SDK 0.1.x left the account out of a user's ID (`u_42`, now
+  /// `u_ACC:42`), so events from before an upgrade are under the old form.
+  List<String> get eventProfileIds {
+    final colon = id.startsWith('u_') ? id.indexOf(':') : -1;
+    return {
+      id,
+      // Before the anonymous IDs' end: a long list is cut from the front.
+      ...anonIds,
+      if (colon > 0) 'u_${id.substring(colon + 1)}',
+    }.toList();
+  }
 }
 
 /// A message published from the dashboard. The SDK decides on the phone

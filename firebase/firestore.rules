@@ -8,10 +8,12 @@
 //   anonId, identity (optional), profileId, props, device{id, os, and optional
 //   osv, model, brand, physical, lang, tz, tzOffset}, app{v, build, id}
 //   (optional), items[] (charged events), session (optional), sdk{name,v}
-// profiles/{anonId | u_identity}
+// profiles/{anonId | u_accountId:identity}
 //   accountId, identity, anonIds[], properties{}, devices{deviceId: {...,
 //   pushToken}}, location{lat, lng}, lastSeen
-// identities/{u_identity}
+//   A user's ID holds the account, so that two apps can each have a user 42.
+//   SDK 0.1.x leaves it out (u_identity), and is still accepted.
+// identities/{u_accountId:identity}
 //   accountId, identity, anonIds[], updatedAt
 // anon/{anonId}
 //   accountId, identity, profileId, linkedAt
@@ -76,8 +78,21 @@ service cloud.firestore {
       return value is string && value.matches('^a-[0-9a-f]{32}$');
     }
 
-    function isUserKey(value) {
-      return isText(value, 1500) && value.matches('^u_.+');
+    // u_<accountId>:<identity>, or u_<identity> from SDK 0.1.x. The identity is
+    // URL-encoded, so it never holds a ':', and the two forms cannot clash.
+    function isUserKey(value, accountId) {
+      return isText(value, 1500)
+        && (value.matches('^u_[^:]+$')
+          || (value.matches('^u_[A-Za-z0-9_.-]+:[^:]+$')
+              && value.split(':')[0] == 'u_' + accountId));
+    }
+
+    // A phone that signed in with SDK 0.1.x and was then upgraded: its link
+    // moves to the same user's ID with the account in it, and nowhere else.
+    function movesToAccountKey() {
+      let old = resource.data.profileId;
+      return request.resource.data.profileId
+        == 'u_' + resource.data.accountId + ':' + old[2:old.size()];
     }
 
     function hasShape(required, optional) {
@@ -280,7 +295,7 @@ service cloud.firestore {
         && data.expireAt is timestamp
         && isAnonId(data.anonId)
         && (('identity' in data)
-              ? isUserKey(data.profileId)
+              ? isUserKey(data.profileId, data.accountId)
               : data.profileId == data.anonId)
         && data.props is map
         && data.props.size() <= (data.type == 'login' ? 256 : 50)
@@ -301,7 +316,8 @@ service cloud.firestore {
         && hasValidAccount()
         && data.lastSeen == request.time
         && (('identity' in data)
-              ? isUserKey(profileId) && isText(data.identity, 200)
+              ? isUserKey(profileId, data.accountId)
+                && isText(data.identity, 200)
               : isAnonId(profileId))
         && data.get('anonIds', []) is list
         && data.get('anonIds', []).size() <= 500
@@ -315,7 +331,7 @@ service cloud.firestore {
       let data = request.resource.data;
       return hasShape(['accountId', 'identity', 'anonIds', 'updatedAt'], [])
         && hasValidAccount()
-        && isUserKey(key)
+        && isUserKey(key, data.accountId)
         && isText(data.identity, 200)
         && data.anonIds is list
         && data.anonIds.size() <= 500
@@ -328,7 +344,7 @@ service cloud.firestore {
         && hasValidAccount()
         && isAnonId(anonId)
         && isText(data.identity, 200)
-        && isUserKey(data.profileId)
+        && isUserKey(data.profileId, data.accountId)
         && data.linkedAt == request.time;
     }
 
@@ -427,8 +443,11 @@ service cloud.firestore {
       allow create: if isValidAnonLink(anonId);
       // Signing in again only refreshes the time.
       allow update: if isValidAnonLink(anonId)
-        && request.resource.data.diff(resource.data).affectedKeys()
-             .hasOnly(['linkedAt']);
+        && (request.resource.data.diff(resource.data).affectedKeys()
+              .hasOnly(['linkedAt'])
+          || (request.resource.data.diff(resource.data).affectedKeys()
+                .hasOnly(['linkedAt', 'profileId'])
+              && movesToAccountKey()));
     }
   }
 }

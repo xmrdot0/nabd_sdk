@@ -1,3 +1,11 @@
+## 0.2.0
+
+* A user's stored ID now includes the account ID, so two apps can use the same
+  `Identity` (both can have a user `42`). Before, the second app's writes for
+  that user were refused. Keep passing the same `Identity` values as before.
+* `accountId` must be 1 to 64 letters, digits, `-`, `_` or `.`. With anything
+  else, nothing is recorded and the reason is printed.
+
 ## 0.1.2
 
 * Push notifications from the dashboard. The app keeps using its own

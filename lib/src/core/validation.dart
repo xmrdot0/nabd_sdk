@@ -14,6 +14,11 @@ const maxIdentityLength = 200;
 const _maxListItems = 100;
 const _maxListItemLength = 512;
 
+/// Account IDs are part of each user's stored ID, so they are limited to
+/// characters that need no encoding there.
+bool isValidAccountId(String id) =>
+    RegExp(r'^[A-Za-z0-9_.-]{1,64}$').hasMatch(id);
+
 bool isValidEventName(String name) =>
     name.isNotEmpty &&
     name.length <= maxNameLength &&

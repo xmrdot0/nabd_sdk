@@ -10,6 +10,7 @@ import 'core/log.dart';
 import 'core/local_state.dart' show NabdEventLog;
 import 'core/nabd_client.dart';
 import 'core/storage.dart';
+import 'core/validation.dart';
 import 'engage/config.dart';
 import 'engage/engage.dart';
 import 'ui/in_app.dart';
@@ -257,6 +258,13 @@ abstract final class Nabd {
 
   static Future<NabdClient?> _connect(String accountId) async {
     try {
+      if (!isValidAccountId(accountId)) {
+        nabdLog(
+          'Invalid accountId, so nothing will be recorded. Use 1 to 64 '
+          'letters, digits, "-", "_" or ".".',
+        );
+        return null;
+      }
       final options = nabdFirebaseOptions();
       if (options == null) {
         nabdLog('Firebase is not configured, so nothing will be recorded.');

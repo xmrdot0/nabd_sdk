@@ -344,6 +344,16 @@ void main() {
     expect(find.text('All events'), findsNothing);
   });
 
+  test('a user\'s events from before the SDK upgrade are asked for too', () {
+    const upgraded = ProfileItem(id: 'u_ACC:user_1', anonIds: ['a-1']);
+    const old = ProfileItem(id: 'u_user_1', anonIds: ['a-1']);
+    const anonymous = ProfileItem(id: 'a-1');
+
+    expect(upgraded.eventProfileIds, ['u_ACC:user_1', 'a-1', 'u_user_1']);
+    expect(old.eventProfileIds, ['u_user_1', 'a-1']);
+    expect(anonymous.eventProfileIds, ['a-1']);
+  });
+
   test('an admin record with neither field gives no app', () {
     expect(accessFrom(null), isNull);
     expect(accessFrom({'owner': true})!.isOwner, isTrue);

@@ -6,6 +6,7 @@ import 'package:nabd_engage/src/core/device_info.dart';
 import 'package:nabd_engage/src/core/nabd_client.dart';
 import 'package:nabd_engage/src/core/record.dart';
 import 'package:nabd_engage/src/core/storage.dart';
+import 'package:nabd_engage/src/core/validation.dart';
 
 class FakeBackend implements NabdBackend {
   final records = <NabdRecord>[];
@@ -257,11 +258,37 @@ void main() {
 
       expect(writes().map((w) => w.path), [
         'events/${backend.records.single.id}',
-        'profiles/u_a%2Fb',
-        'identities/u_a%2Fb',
+        'profiles/u_ACC:a%2Fb',
+        'identities/u_ACC:a%2Fb',
         'anon/${client.anonId}',
       ]);
       expect(writes()[1].data, isNot(contains('properties')));
+    });
+
+    test('two apps can each have a user with the same ID', () {
+      client.onUserLogin({'Identity': '42'});
+      String profileOf(String account) => FirestoreBackend.writesFor(
+        backend.records.last,
+        accountId: account,
+      )[1].path;
+
+      expect(profileOf('ACC-ONE'), 'profiles/u_ACC-ONE:42');
+      expect(profileOf('ACC-TWO'), 'profiles/u_ACC-TWO:42');
+    });
+
+    test('a colon in the user ID cannot be read as part of the account', () {
+      client.onUserLogin({'Identity': 'shop:42'});
+
+      expect(writes()[1].path, 'profiles/u_ACC:shop%3A42');
+    });
+
+    test('account IDs that would need encoding are refused', () {
+      for (final id in ['ACC-123', 'com.shop_1', 'a' * 64]) {
+        expect(isValidAccountId(id), isTrue, reason: id);
+      }
+      for (final id in ['', 'a b', 'a/b', 'a:b', 'متجر', 'a' * 65]) {
+        expect(isValidAccountId(id), isFalse, reason: id);
+      }
     });
   });
 }

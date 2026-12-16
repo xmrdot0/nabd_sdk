@@ -173,3 +173,4 @@ permission. `setOptOut(true)` stops all of it.
 | Event properties | 50: strings (1,024 characters), numbers, booleans, dates |
 | Profile properties | 256, also lists of strings |
 | `Identity` | 200 characters |
+| `accountId` | 1 to 64 letters, digits, `-`, `_` or `.` |

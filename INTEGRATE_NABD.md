@@ -1,6 +1,6 @@
 # Task: add the `nabd_engage` SDK to this Flutter app
 
-You are integrating `nabd_engage` 0.1.2 (<https://pub.dev/packages/nabd_engage>)
+You are integrating `nabd_engage` 0.2.0 (<https://pub.dev/packages/nabd_engage>)
 into the Flutter project you are working in. It identifies users and records
 events, which appear in an admin dashboard.
 
@@ -53,8 +53,9 @@ App code should depend on this interface, not on `Nabd` directly. Put it where
 the project keeps its services, and register it with the project's existing
 dependency injection.
 
-Replace `myapp` and `ACC-MYAPP` with a short, permanent name for this app. No
-two apps may share them: the dashboard tells apps apart by the account ID.
+Replace `ACC-MYAPP` with a short, permanent ID for this app: letters, digits,
+`-`, `_` or `.`, at most 64. No two apps may share one: Nabd tells apps and
+their users apart by it.
 
 ```dart
 import 'package:flutter/foundation.dart';
@@ -67,8 +68,6 @@ abstract interface class Analytics {
 }
 
 class NabdAnalytics implements Analytics {
-  static const _app = 'myapp';
-
   /// Call once at startup. Without it, every other call is ignored.
   static void start() {
     if (kReleaseMode) return; // Test backend: no real users.
@@ -77,9 +76,7 @@ class NabdAnalytics implements Analytics {
 
   @override
   void identify(String userId, {Map<String, Object?> profile = const {}}) {
-    // The prefix keeps apps apart: they share one database, so user "1" here
-    // and user "1" in another app would otherwise become the same person.
-    Nabd.onUserLogin({...profile, 'Identity': '$_app:$userId'});
+    Nabd.onUserLogin({...profile, 'Identity': userId});
   }
 
   @override
@@ -119,7 +116,7 @@ There is no need to await it. Calls made while it is starting are kept in order.
 | Every logout, including forced ones such as an expired token | `reset()` |
 
 `userId` must be the backend's stable ID for the user, never an email or phone
-number. With the prefix it must be 200 characters or fewer.
+number. It must be 200 characters or fewer.
 
 ## 6. Add events
 
@@ -181,7 +178,7 @@ Do not add Firebase to an app that has none.
 3. No console line starts with `[Nabd]`. Success is silent; problems are printed
    with that prefix.
 4. Ask the owner to check <https://nabd-phase0.web.app> (admin sign-in needed):
-   the events appear under `myapp:<userId>`.
+   the events appear in this app's project, under `<userId>`.
 
 ## Troubleshooting
 
@@ -196,6 +193,6 @@ Do not add Firebase to an app that has none.
 ## Report back
 
 - The files you changed, and any minimum platform version you raised.
-- The account ID and app prefix you chose.
+- The account ID you chose.
 - The events you added, with where each one is logged.
 - What you verified on a device or simulator, and what you didn't.

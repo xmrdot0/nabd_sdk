@@ -1,12 +1,14 @@
-# Task: upgrade `nabd_engage` in this Flutter app to 0.1.2 and use what is new
+# Task: upgrade `nabd_engage` in this Flutter app to 0.2.0 and use what is new
 
 This app already uses `nabd_engage` (<https://pub.dev/packages/nabd_engage>),
-probably 0.1.0. You will move it to **0.1.2** and apply the new features that
+probably 0.1.x. You will move it to **0.2.0** and apply the new features that
 make sense for this app. Follow this guide exactly and don't invent APIs.
 
-Nothing from 0.1.0 breaks. `Nabd.init`, `onUserLogin`, `logEvent` and `logout`
-work as before, so upgrading the package alone is safe. The rest is optional
-and is done step by step below, **asking the owner before the optional steps**.
+No code has to change: `Nabd.init`, `onUserLogin`, `logEvent` and `logout`
+work as before. The one new limit is that `accountId` may only hold letters,
+digits, `-`, `_` and `.` (at most 64); if this app's holds anything else, stop
+and tell the owner. The rest is optional and is done step by step below,
+**asking the owner before the optional steps**.
 
 ## Rules
 
@@ -19,12 +21,15 @@ and is done step by step below, **asking the owner before the optional steps**.
 3. Don't add a `google-services.json` or `GoogleService-Info.plist` for Nabd,
    and don't change the app's own Firebase setup. The SDK carries its own.
 4. Don't change the app's `accountId`. Ever. It identifies the app.
+   Don't change what is passed as `Identity` either. If the app adds a prefix
+   such as `myapp:` to it, keep the prefix: without it, every user would be
+   recorded again as a new person.
 5. Don't upgrade or downgrade other packages without asking the owner.
 6. Don't commit or push unless the owner asks.
 
 ## 1. Find out where things stand
 
-1. In `pubspec.lock`, read the `nabd_engage` version. If it is already 0.1.2,
+1. In `pubspec.lock`, read the `nabd_engage` version. If it is already 0.2.0,
    skip to step 3.
 2. Find the app's wrapper around `Nabd` (usually a class such as
    `NabdAnalytics` implementing `Analytics`). All new calls go through it. If
@@ -53,12 +58,12 @@ app has older ones, the resolver may refuse. Report the conflict to the owner
 and don't force it.
 
 ```sh
-flutter pub add nabd_engage:^0.1.2
+flutter pub add nabd_engage:^0.2.0
 flutter pub get
 flutter analyze
 ```
 
-If pub cannot find 0.1.2, don't work around it: ask the owner whether it has
+If pub cannot find 0.2.0, don't work around it: ask the owner whether it has
 been published yet.
 
 iOS: run `cd ios && pod install --repo-update` if the build asks for it. The

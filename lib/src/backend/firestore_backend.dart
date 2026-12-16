@@ -14,7 +14,7 @@ import 'nabd_backend.dart';
 /// One document to write. Writes always merge into what is there.
 typedef NabdWrite = ({String path, Map<String, Object?> data});
 
-const _sdkVersion = '0.1.2';
+const _sdkVersion = '0.2.0';
 const _eventLifetime = Duration(days: 90);
 
 /// Writes straight to Firestore. The SDK never reads: the security rules deny
@@ -143,10 +143,11 @@ class FirestoreBackend implements NabdBackend {
     required String accountId,
   }) {
     final identity = record.identity;
-    // Prefixed and encoded, because a customer's ID may contain "/".
+    // Holds the account, so that two apps can each have a user "42". The ID is
+    // encoded because it may contain "/", which also keeps ":" out of it.
     final userKey = identity == null
         ? null
-        : 'u_${Uri.encodeComponent(identity)}';
+        : 'u_$accountId:${Uri.encodeComponent(identity)}';
     final profileId = userKey ?? record.anonId;
     final isLogin = record.type == NabdRecordType.login;
     final isProfileChange = record.type == NabdRecordType.profile;

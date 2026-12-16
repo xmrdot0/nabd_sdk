@@ -78,7 +78,7 @@ working against `nabd-phase0` for testing, and nothing has to be switched off.
 
 | Who | Work |
 |---|---|
-| Me | New project and rules, SDK 0.2.0, dashboard and sender pointed at it |
+| Me | New project and rules, a new SDK version, dashboard and sender pointed at it |
 | You | Create each app in the project: Android package and SHA-256, Apple Team ID; link Play Integrity in Play Console |
 | Each app's backend | Return the signature at login |
 | Each app | Upgrade the SDK and pass the signature |
@@ -126,11 +126,10 @@ it. That adds work the stages above don't cover:
    of the Nabd Cloud project, so a company would have to let us into their Play
    Console. The signature needs none of that.
 4. **Their push keys are our responsibility.** Accept only send-only keys.
-5. **User IDs must be unique per company.** A profile is stored as
-   `u_<identity>` whatever the account, so once one company has user `42`,
-   every write for another company's user `42` is refused. Until the SDK puts
-   the account in the key, each company must prefix its IDs, as Smart Wash
-   Driver does.
+5. **User IDs per company.** Fixed in SDK 0.2.0: a user is stored as
+   `u_<account>:<identity>`. Apps on 0.1.x still write `u_<identity>`, where
+   the first app to use an ID keeps it, so **every company must be on 0.2.0 or
+   later**. The rules accept the old form until no app sends it.
 
 ### Still to decide
 
