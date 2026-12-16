@@ -1,6 +1,6 @@
 # Task: add the `nabd_engage` SDK to this Flutter app
 
-You are integrating `nabd_engage` 0.1.0 (<https://pub.dev/packages/nabd_engage>)
+You are integrating `nabd_engage` 0.1.2 (<https://pub.dev/packages/nabd_engage>)
 into the Flutter project you are working in. It identifies users and records
 events, which appear in an admin dashboard.
 
