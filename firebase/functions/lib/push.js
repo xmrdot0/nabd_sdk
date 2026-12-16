@@ -39,10 +39,20 @@ function safeError(error) {
   return text.replace(/-----BEGIN[\s\S]*?-----END[^-]*-----/g, '[key]').slice(0, 300);
 }
 
+const millis = (time) => (time && typeof time.toMillis === 'function' ? time.toMillis() : null);
+
+/** Whether a job should be sent now. */
+function isDue(job, now) {
+  if (job.status === 'queued') return true;
+  const sendAt = millis(job.sendAt);
+  return job.status === 'scheduled' && sendAt !== null && sendAt <= now;
+}
+
 /**
- * Sends one queued push job. A job older than [maxAgeMs] is not sent: a push
- * that went out days late is worse than one that did not go out. [messagingFor] gives the FCM client of the app's
- * own Firebase project, so tokens made by the app's firebase_messaging work.
+ * Sends one push job that is queued, or scheduled and due. A job more than
+ * [maxAgeMs] late is not sent: a push that went out days late is worse than one
+ * that did not go out. [messagingFor] gives the FCM client of the app's own
+ * Firebase project, so tokens made by the app's firebase_messaging work.
  */
 async function processJob({ db, jobId, messagingFor, maxAgeMs = null, now = Date.now }) {
   const ref = db.doc(`pushJobs/${jobId}`);
@@ -50,7 +60,7 @@ async function processJob({ db, jobId, messagingFor, maxAgeMs = null, now = Date
   // Claim it, so that a repeated trigger cannot send twice.
   const claimed = await db.runTransaction(async (tx) => {
     const snap = await tx.get(ref);
-    if (!snap.exists || snap.get('status') !== 'queued') return null;
+    if (!snap.exists || !isDue(snap.data(), now())) return null;
     tx.update(ref, { status: 'sending', startedAt: FieldValue.serverTimestamp() });
     return snap.data();
   });
@@ -59,9 +69,10 @@ async function processJob({ db, jobId, messagingFor, maxAgeMs = null, now = Date
   const result = { targeted: 0, sent: 0, failed: 0, removed: 0 };
   try {
     const job = claimed;
-    const created = job.createdAt && typeof job.createdAt.toMillis === 'function' ? job.createdAt.toMillis() : null;
-    if (maxAgeMs !== null && created !== null && now() - created > maxAgeMs) {
-      throw new Error(`Expired: it was not sent within ${Math.round(maxAgeMs / 60000)} minutes of being queued. Queue it again.`);
+    // Lateness counts from when it should have gone out.
+    const due = millis(job.sendAt) ?? millis(job.createdAt);
+    if (maxAgeMs !== null && due !== null && now() - due > maxAgeMs) {
+      throw new Error(`Expired: it was not sent within ${Math.round(maxAgeMs / 60000)} minutes of its time. Queue it again.`);
     }
     const messaging = await messagingFor(job.accountId);
     if (!messaging) throw new Error('Push is not set up for this app: add its Firebase service account in the dashboard.');
@@ -95,4 +106,4 @@ async function processJob({ db, jobId, messagingFor, maxAgeMs = null, now = Date
   return result;
 }
 
-module.exports = { processJob, buildMessage, safeError, MAX_PROFILES };
+module.exports = { processJob, isDue, buildMessage, safeError, MAX_PROFILES };

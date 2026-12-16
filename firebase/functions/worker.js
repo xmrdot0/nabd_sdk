@@ -9,13 +9,13 @@
  *
  * Options:
  *   --key <file>     Service account key of the Nabd Firebase project.
- *   --once           Send what is queued now, then exit (for cron jobs).
- *   --max-age <min>  Do not send pushes queued longer ago than this. Default 60.
+ *   --once           Send what is due now, then exit (for cron jobs).
+ *   --max-age <min>  Do not send pushes more than this late. Default 60.
  */
 const { initializeApp, applicationDefault, cert } = require('firebase-admin/app');
 const { getFirestore } = require('firebase-admin/firestore');
 const fs = require('node:fs');
-const { processJob } = require('./lib/push');
+const { processJob, isDue } = require('./lib/push');
 const { createMessagingFor } = require('./lib/messaging');
 
 function parseArgs(argv) {
@@ -44,10 +44,11 @@ function connect(opts) {
 }
 
 /**
- * Sends queued pushes. With [once], returns after the queue is empty.
- * Otherwise keeps listening, and returns a function that stops it.
+ * Sends queued pushes, and scheduled ones when their time comes. With [once],
+ * returns after sending what is due. Otherwise keeps listening, checks the
+ * schedule every [tickMs], and returns a function that stops it.
  */
-async function startWorker({ db, messagingFor, maxAgeMs, once = false, log = () => {} }) {
+async function startWorker({ db, messagingFor, maxAgeMs, once = false, log = () => {}, tickMs = 10000 }) {
   // One at a time, in the order they arrive.
   let chain = Promise.resolve();
   const seen = new Set();
@@ -67,36 +68,56 @@ async function startWorker({ db, messagingFor, maxAgeMs, once = false, log = () 
     return chain;
   };
 
-  const query = db.collection('pushJobs').where('status', '==', 'queued');
+  const jobs = (status) => db.collection('pushJobs').where('status', '==', status);
 
   if (once) {
-    const snapshot = await query.get();
-    log(`${snapshot.size} queued`);
-    for (const doc of snapshot.docs) await handle(doc.id);
+    const [queued, scheduled] = await Promise.all([jobs('queued').get(), jobs('scheduled').get()]);
+    const due = scheduled.docs.filter((d) => isDue(d.data(), Date.now()));
+    log(`${queued.size} queued, ${due.length} of ${scheduled.size} scheduled are due`);
+    for (const doc of [...queued.docs, ...due]) await handle(doc.id);
     await chain;
     return async () => {};
   }
 
-  let unsubscribe = () => {};
   let stopped = false;
-  const listen = () => {
-    unsubscribe = query.onSnapshot(
-      (snapshot) => {
-        for (const change of snapshot.docChanges()) {
-          if (change.type === 'added') handle(change.doc.id);
-        }
-      },
+  const unsubscribes = new Map();
+  const listen = (status, onChange) => {
+    unsubscribes.set(status, jobs(status).onSnapshot(
+      (snapshot) => snapshot.docChanges().forEach(onChange),
       (error) => {
         if (stopped) return;
         log(`Lost the connection: ${error.message} - retrying in 5 seconds`);
-        setTimeout(listen, 5000);
+        setTimeout(() => listen(status, onChange), 5000);
       },
-    );
+    ));
   };
-  listen();
+
+  // Scheduled jobs that are waiting. A cancelled one drops out of the query.
+  const waiting = new Map();
+  const sendDue = () => {
+    for (const [id, job] of waiting) {
+      if (!isDue(job, Date.now())) continue;
+      waiting.delete(id);
+      handle(id);
+    }
+  };
+  listen('queued', (change) => {
+    if (change.type === 'added') handle(change.doc.id);
+  });
+  listen('scheduled', (change) => {
+    const { id } = change.doc;
+    if (change.type === 'removed') return waiting.delete(id);
+    const job = change.doc.data();
+    waiting.set(id, job);
+    if (!isDue(job, Date.now()) && job.sendAt) log(`job ${id}: scheduled for ${job.sendAt.toDate().toISOString()}`);
+    sendDue();
+  });
+  const timer = setInterval(sendDue, tickMs);
+
   return async () => {
     stopped = true;
-    unsubscribe();
+    clearInterval(timer);
+    for (const unsubscribe of unsubscribes.values()) unsubscribe();
     await chain;
   };
 }

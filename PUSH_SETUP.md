@@ -22,9 +22,12 @@ Pushes go out only while it is running.
    It prints a line for every push it sends, and keeps waiting for the next.
    Stop it with Ctrl+C. For a cron job use `npm run worker:once`, which sends
    what is queued and exits.
-3. A push queued more than 60 minutes ago is **not** sent, so that an old offer
+3. A push more than 60 minutes late is **not** sent, so that an old offer
    never goes out late. It is marked failed and says why. Change this with
    `--max-age <minutes>`.
+4. **Scheduled pushes** (dashboard: Push → When → Later) go out only if the
+   sender is running at that time, or within the 60 minutes after it. With
+   `worker:once` in a cron job, run it every few minutes.
 
 ## B. Blaze: runs without your computer
 
@@ -37,7 +40,8 @@ cd firebase/functions && npm install && cd ..
 firebase deploy --only functions,firestore:rules
 ```
 
-The function is `sendPush`, in `me-central2`. Do not run it together with the
+The functions are `sendPush` and `sendScheduledPushes` (checks every minute,
+through Cloud Scheduler), in `me-central2`. Do not run it together with the
 sender program for long: they cannot send the same push twice, but there is no
 reason to run both.
 

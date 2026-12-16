@@ -6,6 +6,9 @@ import '../data/rules.dart';
 import '../widgets/common.dart';
 import '../widgets/rule_editor.dart';
 
+/// How far ahead a push can be scheduled. The database rules allow no more.
+const _furthest = Duration(days: 90);
+
 /// Push notifications: where they are sent from, a new one, and the history.
 class PushScreen extends StatefulWidget {
   const PushScreen({
@@ -23,6 +26,13 @@ class PushScreen extends StatefulWidget {
 
 class _PushScreenState extends State<PushScreen> {
   late Future<PushSettings?> _settings;
+
+  // Opened once: a redraw must not read everything again.
+  late final Stream<List<ProfileItem>> _profiles = widget.repository
+      .watchProfiles(accountId: widget.accountId!, limit: 500);
+  late final Stream<List<PushJobItem>> _jobs = widget.repository.watchPushJobs(
+    widget.accountId!,
+  );
   final _title = TextEditingController();
   final _body = TextEditingController();
   final _image = TextEditingController();
@@ -30,6 +40,38 @@ class _PushScreenState extends State<PushScreen> {
   final _data = TextEditingController();
   RuleSet _rules = const RuleSet();
   bool _sending = false;
+  bool _later = false;
+  DateTime _sendAt = _tomorrowMorning();
+
+  static DateTime _tomorrowMorning() {
+    final now = DateTime.now();
+    return DateTime(now.year, now.month, now.day + 1, 10);
+  }
+
+  Future<void> _pickTime() async {
+    final now = DateTime.now();
+    final date = await showDatePicker(
+      context: context,
+      initialDate: _sendAt.isBefore(now) ? now : _sendAt,
+      firstDate: now,
+      lastDate: now.add(_furthest),
+    );
+    if (date == null || !mounted) return;
+    final time = await showTimePicker(
+      context: context,
+      initialTime: TimeOfDay.fromDateTime(_sendAt),
+    );
+    if (time == null || !mounted) return;
+    setState(() {
+      _sendAt = DateTime(
+        date.year,
+        date.month,
+        date.day,
+        time.hour,
+        time.minute,
+      );
+    });
+  }
 
   @override
   void initState() {
@@ -116,6 +158,12 @@ class _PushScreenState extends State<PushScreen> {
   String? _problem() {
     if (_title.text.trim().isEmpty) return 'Write a title.';
     if (_body.text.trim().isEmpty) return 'Write a message.';
+    if (_later && !_sendAt.isAfter(DateTime.now())) {
+      return 'Choose a time in the future.';
+    }
+    if (_later && _sendAt.isAfter(DateTime.now().add(_furthest))) {
+      return 'Choose a time within ${_furthest.inDays} days.';
+    }
     final image = _image.text.trim();
     if (image.isNotEmpty && !image.startsWith('https://')) {
       return 'The image must be an https link.';
@@ -131,11 +179,21 @@ class _PushScreenState extends State<PushScreen> {
   Future<void> _send(int reach) async {
     final problem = _problem();
     if (problem != null) return _say(problem);
+    final sendAt = _later ? _sendAt : null;
     final ok = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: Text('Send to about $reach phone${reach == 1 ? '' : 's'}?'),
-        content: const Text('A push cannot be taken back once it is sent.'),
+        title: Text(
+          sendAt == null
+              ? 'Send to about $reach phone${reach == 1 ? '' : 's'}?'
+              : 'Schedule for ${_minute(sendAt)}?',
+        ),
+        content: Text(
+          sendAt == null
+              ? 'A push cannot be taken back once it is sent.'
+              : 'Who gets it is decided at that moment. The sender must be '
+                    'running then. You can cancel it until it starts.',
+        ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context, false),
@@ -143,7 +201,7 @@ class _PushScreenState extends State<PushScreen> {
           ),
           FilledButton(
             onPressed: () => Navigator.pop(context, true),
-            child: const Text('Send'),
+            child: Text(sendAt == null ? 'Send' : 'Schedule'),
           ),
         ],
       ),
@@ -168,12 +226,17 @@ class _PushScreenState extends State<PushScreen> {
           imageUrl: _image.text.trim(),
           data: data,
           rules: _rules,
+          sendAt: sendAt,
         ),
       );
       if (!mounted) return;
       _title.clear();
       _body.clear();
-      _say('Queued. It goes out within seconds: see History below.');
+      _say(
+        sendAt == null
+            ? 'Queued. It goes out within seconds: see History below.'
+            : 'Scheduled: see History below.',
+      );
     } catch (e) {
       if (mounted) _say('Could not queue: $e');
     } finally {
@@ -188,143 +251,185 @@ class _PushScreenState extends State<PushScreen> {
       return const EmptyState('Pick a project above to send a push.');
     }
     final heading = Theme.of(context).textTheme.titleLarge;
-    return ListView(
+    // Not a lazy list: it would drop the queries above when scrolled away.
+    return SingleChildScrollView(
       padding: const EdgeInsets.all(16),
-      children: [
-        Text('Sending setup', style: heading),
-        const SizedBox(height: 8),
-        FutureBuilder<PushSettings?>(
-          future: _settings,
-          builder: (context, snapshot) {
-            final settings = snapshot.data;
-            return Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    snapshot.hasError
-                        ? 'Could not load: ${snapshot.error}'
-                        : settings == null
-                        ? 'Not connected. Pushes can be sent only after you connect '
-                              "the app's Firebase project."
-                        : 'Sends through Firebase project "${settings.projectId}" '
-                              '(${settings.clientEmail}).',
-                  ),
-                ),
-                OutlinedButton(
-                  onPressed: _setUp,
-                  child: Text(settings == null ? 'Connect' : 'Replace key'),
-                ),
-              ],
-            );
-          },
-        ),
-        const Divider(height: 32),
-        Text('New push', style: heading),
-        const SizedBox(height: 12),
-        TextField(
-          controller: _title,
-          decoration: const InputDecoration(
-            labelText: 'Title',
-            border: OutlineInputBorder(),
-          ),
-        ),
-        const SizedBox(height: 12),
-        TextField(
-          controller: _body,
-          minLines: 2,
-          maxLines: 5,
-          decoration: const InputDecoration(
-            labelText: 'Message',
-            border: OutlineInputBorder(),
-          ),
-        ),
-        const SizedBox(height: 12),
-        TextField(
-          controller: _image,
-          decoration: const InputDecoration(
-            labelText: 'Image link (optional, https)',
-            border: OutlineInputBorder(),
-          ),
-        ),
-        const SizedBox(height: 12),
-        TextField(
-          controller: _link,
-          decoration: const InputDecoration(
-            labelText: 'Where it opens (your app decides)',
-            helperText: 'Sent to the app as "url", for example /orders/12',
-            border: OutlineInputBorder(),
-          ),
-        ),
-        const SizedBox(height: 12),
-        TextField(
-          controller: _data,
-          minLines: 2,
-          maxLines: 5,
-          decoration: const InputDecoration(
-            labelText: 'Extra data for your app, one key=value per line',
-            border: OutlineInputBorder(),
-          ),
-        ),
-        const SizedBox(height: 16),
-        Text('Who', style: Theme.of(context).textTheme.titleMedium),
-        const Text('No conditions means every phone that allowed push.'),
-        const SizedBox(height: 8),
-        RuleEditor(rules: _rules, onChanged: (r) => setState(() => _rules = r)),
-        const SizedBox(height: 16),
-        StreamBuilder<List<ProfileItem>>(
-          stream: widget.repository.watchProfiles(accountId: id, limit: 500),
-          builder: (context, snapshot) {
-            final profiles = snapshot.data;
-            final reach = profiles == null
-                ? 0
-                : estimatePushReach(profiles, _rules);
-            return Row(
-              children: [
-                FilledButton.icon(
-                  onPressed: _sending || profiles == null
-                      ? null
-                      : () => _send(reach),
-                  icon: const Icon(Icons.send),
-                  label: Text(_sending ? 'Queuing…' : 'Send'),
-                ),
-                const SizedBox(width: 16),
-                Expanded(
-                  child: Text(
-                    profiles == null
-                        ? 'Counting…'
-                        : 'Reaches about $reach phone${reach == 1 ? '' : 's'} '
-                              '(of the 500 most recent users)',
-                  ),
-                ),
-              ],
-            );
-          },
-        ),
-        const Divider(height: 32),
-        Text('History', style: heading),
-        StreamBuilder<List<PushJobItem>>(
-          stream: widget.repository.watchPushJobs(id),
-          builder: (context, snapshot) => Loaded<List<PushJobItem>>(
-            snapshot: snapshot,
-            builder: (jobs) {
-              if (jobs.isEmpty) return const EmptyState('Nothing sent yet.');
-              return Column(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text('Sending setup', style: heading),
+          const SizedBox(height: 8),
+          FutureBuilder<PushSettings?>(
+            future: _settings,
+            builder: (context, snapshot) {
+              final settings = snapshot.data;
+              return Row(
                 children: [
-                  for (final job in jobs)
-                    _JobTile(
-                      job: job,
-                      repository: widget.repository,
-                      accountId: id,
+                  Expanded(
+                    child: Text(
+                      snapshot.hasError
+                          ? 'Could not load: ${snapshot.error}'
+                          : settings == null
+                          ? 'Not connected. Pushes can be sent only after you connect '
+                                "the app's Firebase project."
+                          : 'Sends through Firebase project "${settings.projectId}" '
+                                '(${settings.clientEmail}).',
                     ),
+                  ),
+                  OutlinedButton(
+                    onPressed: _setUp,
+                    child: Text(settings == null ? 'Connect' : 'Replace key'),
+                  ),
                 ],
               );
             },
           ),
-        ),
-      ],
+          const Divider(height: 32),
+          Text('New push', style: heading),
+          const SizedBox(height: 12),
+          TextField(
+            controller: _title,
+            decoration: const InputDecoration(
+              labelText: 'Title',
+              border: OutlineInputBorder(),
+            ),
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            controller: _body,
+            minLines: 2,
+            maxLines: 5,
+            decoration: const InputDecoration(
+              labelText: 'Message',
+              border: OutlineInputBorder(),
+            ),
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            controller: _image,
+            decoration: const InputDecoration(
+              labelText: 'Image link (optional, https)',
+              border: OutlineInputBorder(),
+            ),
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            controller: _link,
+            decoration: const InputDecoration(
+              labelText: 'Where it opens (your app decides)',
+              helperText: 'Sent to the app as "url", for example /orders/12',
+              border: OutlineInputBorder(),
+            ),
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            controller: _data,
+            minLines: 2,
+            maxLines: 5,
+            decoration: const InputDecoration(
+              labelText: 'Extra data for your app, one key=value per line',
+              border: OutlineInputBorder(),
+            ),
+          ),
+          const SizedBox(height: 16),
+          Text('Who', style: Theme.of(context).textTheme.titleMedium),
+          const Text('No conditions means every phone that allowed push.'),
+          const SizedBox(height: 8),
+          RuleEditor(
+            rules: _rules,
+            onChanged: (r) => setState(() => _rules = r),
+          ),
+          const SizedBox(height: 16),
+          Text('When', style: Theme.of(context).textTheme.titleMedium),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 12,
+            runSpacing: 8,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              SegmentedButton<bool>(
+                segments: const [
+                  ButtonSegment(value: false, label: Text('Now')),
+                  ButtonSegment(value: true, label: Text('Later')),
+                ],
+                selected: {_later},
+                onSelectionChanged: (s) => setState(() => _later = s.single),
+              ),
+              if (_later) ...[
+                OutlinedButton.icon(
+                  onPressed: _pickTime,
+                  icon: const Icon(Icons.schedule),
+                  label: Text(_minute(_sendAt)),
+                ),
+                const Text('your local time'),
+              ],
+            ],
+          ),
+          const SizedBox(height: 16),
+          StreamBuilder<List<ProfileItem>>(
+            stream: _profiles,
+            builder: (context, snapshot) {
+              final profiles = snapshot.data;
+              final reach = profiles == null
+                  ? 0
+                  : estimatePushReach(profiles, _rules);
+              return Row(
+                children: [
+                  FilledButton.icon(
+                    onPressed: _sending || profiles == null
+                        ? null
+                        : () => _send(reach),
+                    icon: Icon(_later ? Icons.schedule_send : Icons.send),
+                    label: Text(
+                      _sending
+                          ? 'Queuing…'
+                          : _later
+                          ? 'Schedule'
+                          : 'Send',
+                    ),
+                  ),
+                  const SizedBox(width: 16),
+                  Expanded(
+                    child: Text(
+                      profiles == null
+                          ? 'Counting…'
+                          : 'Reaches about $reach phone${reach == 1 ? '' : 's'} '
+                                '(of the 500 most recent users)',
+                    ),
+                  ),
+                ],
+              );
+            },
+          ),
+          const Divider(height: 32),
+          Text('History', style: heading),
+          StreamBuilder<List<PushJobItem>>(
+            stream: _jobs,
+            builder: (context, snapshot) => Loaded<List<PushJobItem>>(
+              snapshot: snapshot,
+              builder: (jobs) {
+                if (jobs.isEmpty) return const EmptyState('Nothing sent yet.');
+                return Column(
+                  children: [
+                    for (final job in jobs)
+                      _JobTile(
+                        job: job,
+                        repository: widget.repository,
+                        accountId: id,
+                      ),
+                  ],
+                );
+              },
+            ),
+          ),
+        ],
+      ),
     );
   }
 }
+
+/// Date and time without the seconds.
+String _minute(DateTime time) => formatTime(time).substring(0, 16);
 
 class _JobTile extends StatelessWidget {
   const _JobTile({
@@ -337,11 +442,26 @@ class _JobTile extends StatelessWidget {
   final AdminRepository repository;
   final String accountId;
 
-  /// Queued for a couple of minutes: nothing is sending pushes.
-  bool get _waitingTooLong =>
-      job.status == 'queued' &&
-      job.createdAt != null &&
-      DateTime.now().difference(job.createdAt!) > const Duration(minutes: 2);
+  /// Due for a couple of minutes: nothing is sending pushes.
+  bool get _waitingTooLong {
+    final due = switch (job.status) {
+      'queued' => job.createdAt,
+      'scheduled' => job.sendAt,
+      _ => null,
+    };
+    return due != null &&
+        DateTime.now().difference(due) > const Duration(minutes: 2);
+  }
+
+  Future<void> _cancel(BuildContext context) async {
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      await repository.cancelPush(job.id);
+    } catch (e) {
+      // Most often it started while the page was open.
+      messenger.showSnackBar(SnackBar(content: Text('Could not cancel: $e')));
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -354,6 +474,8 @@ class _JobTile extends StatelessWidget {
           formatTime(job.createdAt),
           if (job.status == 'done')
             'sent ${job.sent} of ${job.targeted}'
+          else if (job.status == 'scheduled' && job.sendAt != null)
+            'scheduled for ${_minute(job.sendAt!)}'
           else
             job.status,
         ].join(' · '),
@@ -375,6 +497,12 @@ class _JobTile extends StatelessWidget {
           const Text(
             'Not picked up yet. Is the sender running? Run `npm run worker` in '
             'firebase/functions, or deploy the Cloud Function (see PUSH_SETUP.md).',
+          ),
+        if (job.status == 'scheduled')
+          TextButton.icon(
+            onPressed: () => _cancel(context),
+            icon: const Icon(Icons.cancel),
+            label: const Text('Cancel this push'),
           ),
         if (job.error != null) SelectableText('Problem: ${job.error}'),
         if (job.status == 'done' || failed)

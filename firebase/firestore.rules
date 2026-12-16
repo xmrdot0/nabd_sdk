@@ -26,9 +26,10 @@
 //   accountId, values{}, experiments{}, updatedAt. Same: admins write, the
 //   SDK reads. No secrets in here.
 // pushJobs/{id}
-//   accountId, title, body, imageUrl?, data{}?, where{}?, status, createdAt,
-//   createdBy. Admins create them as 'queued'; the sendPush function does the
-//   rest (status, result, error), and no client can change or delete one.
+//   accountId, title, body, imageUrl?, data{}?, where{}?, status, sendAt?,
+//   createdAt, createdBy. Admins create them as 'queued', or as 'scheduled' with
+//   a sendAt; the sender does the rest (status, result, error). The only change
+//   a client can make is cancelling one that is still scheduled.
 // pushSettings/{accountId}
 //   accountId, projectId, clientEmail, updatedAt. Which Firebase project sends
 //   the app's push. Nothing secret.
@@ -175,11 +176,15 @@ service cloud.firestore {
       let d = request.resource.data;
       return hasShape(
           ['accountId', 'title', 'body', 'status', 'createdAt', 'createdBy'],
-          ['imageUrl', 'data', 'where'])
+          ['imageUrl', 'data', 'where', 'sendAt'])
         && hasValidAccount()
         && isText(d.title, 100)
         && isText(d.body, 500)
-        && d.status == 'queued'
+        && ((d.status == 'queued' && !('sendAt' in d))
+              || (d.status == 'scheduled' && 'sendAt' in d
+                  && d.sendAt is timestamp
+                  && d.sendAt > request.time
+                  && d.sendAt < request.time + duration.value(91, 'd')))
         && d.createdAt == request.time
         && d.createdBy == request.auth.uid
         && (!('imageUrl' in d)
@@ -294,6 +299,10 @@ service cloud.firestore {
     match /pushJobs/{id} {
       allow read: if isAdmin();
       allow create: if isAdmin() && isValidPushJob();
+      allow update: if isAdmin()
+        && resource.data.status == 'scheduled'
+        && request.resource.data.status == 'cancelled'
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status']);
     }
 
     match /pushSettings/{accountId} {

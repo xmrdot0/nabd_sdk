@@ -292,11 +292,20 @@ class FirestoreAdminRepository implements AdminRepository {
       if (draft.imageUrl.isNotEmpty) 'imageUrl': draft.imageUrl,
       if (draft.data.isNotEmpty) 'data': draft.data,
       if (!draft.rules.isEmpty) 'where': draft.rules.toMap(),
-      'status': 'queued',
+      if (draft.sendAt == null)
+        'status': 'queued'
+      else ...{
+        'status': 'scheduled',
+        'sendAt': Timestamp.fromDate(draft.sendAt!),
+      },
       'createdAt': FieldValue.serverTimestamp(),
       'createdBy': uid,
     });
   }
+
+  @override
+  Future<void> cancelPush(String id) =>
+      _db.doc('pushJobs/$id').update({'status': 'cancelled'});
 
   @override
   Stream<List<PushJobItem>> watchPushJobs(String accountId) {

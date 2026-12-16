@@ -521,8 +521,11 @@ class PushDraft {
     this.imageUrl = '',
     this.data = const {},
     this.rules = const RuleSet(),
+    this.sendAt,
   });
 
+  /// Null sends it now.
+  final DateTime? sendAt;
   final String accountId;
   final String title;
   final String body;
@@ -543,6 +546,7 @@ class PushJobItem {
     this.removed = 0,
     this.error,
     this.createdAt,
+    this.sendAt,
   });
 
   factory PushJobItem.fromMap(String id, Map<String, dynamic> data) {
@@ -559,13 +563,15 @@ class PushJobItem {
       removed: count('removed'),
       error: asText(data['error']),
       createdAt: asDate(data['createdAt']),
+      sendAt: asDate(data['sendAt']),
     );
   }
 
   final String id;
   final String title;
   final String body;
-  final String status; // queued, sending, done or failed
+  final String status; // scheduled, cancelled, queued, sending, done or failed
+  final DateTime? sendAt;
   final int targeted;
   final int sent;
   final int failed;

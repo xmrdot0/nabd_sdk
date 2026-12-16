@@ -176,8 +176,20 @@ class FakeRepository implements AdminRepository {
   @override
   Future<void> queuePush(PushDraft draft) async => queued.add(draft);
 
+  final cancelled = <String>[];
+
+  @override
+  Future<void> cancelPush(String id) async => cancelled.add(id);
+
   @override
   Stream<List<PushJobItem>> watchPushJobs(String accountId) => Stream.value([
+    PushJobItem(
+      id: 'j2',
+      title: 'Weekend offer',
+      body: 'Body',
+      status: 'scheduled',
+      sendAt: DateTime(2030, 1, 4, 9, 30),
+    ),
     const PushJobItem(
       id: 'j1',
       title: 'Eid offer',
@@ -398,19 +410,12 @@ void main() {
 
     expect(find.textContaining('Not connected'), findsOneWidget);
 
-    final list = find
-        .descendant(
-          of: find.byType(ListView),
-          matching: find.byType(Scrollable),
-        )
-        .first;
-    Future<void> reach(Finder finder, double delta) async {
-      await tester.scrollUntilVisible(finder, delta, scrollable: list);
+    Future<void> reach(Finder finder) async {
       await tester.ensureVisible(finder);
       await tester.pumpAndSettle();
     }
 
-    await reach(find.text('Send'), 300);
+    await reach(find.text('Send'));
     await tester.tap(find.text('Send'));
     await tester.pumpAndSettle();
     expect(find.text('Write a title.'), findsOneWidget);
@@ -419,14 +424,14 @@ void main() {
     await tester.pump(const Duration(seconds: 5));
     await tester.pumpAndSettle();
 
-    await reach(find.widgetWithText(TextField, 'Title'), -300);
+    await reach(find.widgetWithText(TextField, 'Title'));
     await tester.enterText(find.widgetWithText(TextField, 'Title'), 'Hello');
     await tester.enterText(find.widgetWithText(TextField, 'Message'), 'World');
     await tester.enterText(
       find.widgetWithText(TextField, 'Where it opens (your app decides)'),
       '/offers',
     );
-    await reach(find.text('Send'), 300);
+    await reach(find.text('Send'));
     await tester.tap(find.text('Send'));
     await tester.pumpAndSettle();
     expect(find.textContaining('A push cannot be taken back'), findsOneWidget);
@@ -437,6 +442,46 @@ void main() {
     expect(push.accountId, 'ACC-SHOP');
     expect(push.title, 'Hello');
     expect(push.data, {'url': '/offers'});
+  });
+
+  testWidgets('push: schedule one, and cancel a scheduled one', (tester) async {
+    tester.view.physicalSize = const Size(1400, 2000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final repository = FakeRepository();
+    await open(tester, repository);
+    await tester.tap(find.byType(DropdownMenu<String>));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Shop app').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Push'));
+    await tester.pumpAndSettle();
+
+    await tester.enterText(find.widgetWithText(TextField, 'Title'), 'Hello');
+    await tester.enterText(find.widgetWithText(TextField, 'Message'), 'World');
+    await tester.tap(find.text('Later'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Schedule'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Who gets it is decided'), findsOneWidget);
+    await tester.tap(find.widgetWithText(FilledButton, 'Schedule').last);
+    await tester.pumpAndSettle();
+
+    // The default is tomorrow at ten.
+    final at = repository.queued.single.sendAt!;
+    expect((at.hour, at.minute), (10, 0));
+    expect(at.isAfter(DateTime.now()), isTrue);
+
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pumpAndSettle();
+    expect(
+      find.textContaining('scheduled for 2030-01-04 09:30'),
+      findsOneWidget,
+    );
+    await tester.tap(find.text('Weekend offer'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Cancel this push'));
+    expect(repository.cancelled, ['j2']);
   });
 
   test('a service account file is checked, and never quoted back', () {

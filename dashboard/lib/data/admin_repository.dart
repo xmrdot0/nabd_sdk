@@ -64,8 +64,11 @@ abstract interface class AdminRepository {
   /// The key can be written but never read back.
   Future<PushSettings> savePushCredentials(String accountId, String json);
 
-  /// Queues the push. The server sends it within seconds.
+  /// Queues the push. The server sends it within seconds, or at its `sendAt`.
   Future<void> queuePush(PushDraft draft);
+
+  /// Works only while the push is still scheduled.
+  Future<void> cancelPush(String id);
 
   Stream<List<PushJobItem>> watchPushJobs(String accountId);
 }

@@ -15,7 +15,7 @@ test.before(() => {
 });
 
 let n = 0;
-async function queue({ profiles = 1, createdAt = Timestamp.now() } = {}) {
+async function queue({ profiles = 1, createdAt = Timestamp.now(), sendIn = null } = {}) {
   const account = `W-${Date.now()}-${n++}`;
   for (let i = 0; i < profiles; i++) {
     await db.doc(`profiles/${account}-${i}`).set({
@@ -23,7 +23,10 @@ async function queue({ profiles = 1, createdAt = Timestamp.now() } = {}) {
     });
   }
   const id = `job-${account}`;
-  await db.doc(`pushJobs/${id}`).set({ accountId: account, title: 'Hi', body: 'There', status: 'queued', createdAt });
+  const schedule = sendIn === null
+    ? { status: 'queued' }
+    : { status: 'scheduled', sendAt: Timestamp.fromMillis(Date.now() + sendIn) };
+  await db.doc(`pushJobs/${id}`).set({ accountId: account, title: 'Hi', body: 'There', createdAt, ...schedule });
   return id;
 }
 
@@ -74,6 +77,48 @@ test('two workers never send the same push twice', { skip }, async () => {
   ]);
   const mine = (x) => x.sent.filter((m) => m.token.startsWith(id.replace('job-', ''))).length;
   assert.strictEqual(mine(a) + mine(b), 4);
+});
+
+const mine = (sent, id) => sent.filter((m) => m.token.startsWith(id.replace('job-', ''))).length;
+
+test('a scheduled push waits for its time', { skip }, async () => {
+  const { sent, messagingFor } = fake();
+  const stop = await startWorker({ db, messagingFor, maxAgeMs: 60000, tickMs: 100 });
+  const id = await queue({ profiles: 2, sendIn: 1500 });
+
+  await new Promise((r) => setTimeout(r, 600));
+  assert.strictEqual((await status(id)).status, 'scheduled');
+  assert.strictEqual(mine(sent, id), 0);
+
+  assert.ok(await until(async () => (await status(id)).status === 'done'), 'not sent in time');
+  assert.strictEqual(mine(sent, id), 2);
+  await stop();
+});
+
+test('a cancelled push is never sent', { skip }, async () => {
+  const { sent, messagingFor } = fake();
+  const stop = await startWorker({ db, messagingFor, maxAgeMs: 60000, tickMs: 100 });
+  const id = await queue({ sendIn: 1000 });
+  await db.doc(`pushJobs/${id}`).update({ status: 'cancelled' });
+
+  await new Promise((r) => setTimeout(r, 1800));
+  assert.strictEqual((await status(id)).status, 'cancelled');
+  assert.strictEqual(mine(sent, id), 0);
+  await stop();
+});
+
+test('--once sends the due ones only, and old age counts from the time set', { skip }, async () => {
+  const longAgo = Timestamp.fromMillis(Date.now() - 48 * 3600 * 1000);
+  const due = await queue({ sendIn: -1000, createdAt: longAgo });
+  const later = await queue({ sendIn: 3600 * 1000 });
+  const missed = await queue({ sendIn: -3 * 3600 * 1000, createdAt: longAgo });
+  const { sent, messagingFor } = fake();
+  await startWorker({ db, messagingFor, maxAgeMs: 60 * 60000, once: true });
+
+  assert.strictEqual((await status(due)).status, 'done');
+  assert.strictEqual((await status(later)).status, 'scheduled');
+  assert.strictEqual(mine(sent, later), 0);
+  assert.match((await status(missed)).error, /Expired/);
 });
 
 test('options', () => {
