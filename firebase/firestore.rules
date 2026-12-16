@@ -43,7 +43,9 @@
 //   any fields. Added by hand in the console: no client can write here.
 //
 // Known limits: anyone who has the app's API key can write data as any user,
-// and values inside props and properties are not checked one by one.
+// and values inside props and properties are not checked one by one. The limits
+// on changes to stored documents (see below) only slow damage down. Real
+// protection is in SECURITY_PLAN.md.
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
@@ -213,6 +215,37 @@ service cloud.firestore {
       return isText(request.resource.data.accountId, 64);
     }
 
+    // The SDK only ever adds to these lists, one ID at a time.
+    function growsByOne(field) {
+      let before = resource.data.get(field, []);
+      let after = request.resource.data.get(field, []);
+      return after.hasAll(before) && after.size() <= before.size() + 1;
+    }
+
+    // No write can take away a whole section of a profile, or any phone. It can
+    // change one phone, and remove one property: that is all the SDK does.
+    function keepsProfile() {
+      let before = resource.data;
+      let after = request.resource.data;
+      let oldDevices = before.get('devices', {});
+      let newDevices = after.get('devices', {});
+      return after.keys().hasAll(before.keys())
+        && newDevices.keys().hasAll(oldDevices.keys())
+        && newDevices.diff(oldDevices).affectedKeys().size() <= 1
+        && after.get('properties', {}).diff(before.get('properties', {}))
+             .removedKeys().size() <= 1
+        && growsByOne('anonIds');
+    }
+
+    // Older than the data is kept, or from the future, is not a real event.
+    // Two days of slack for a phone whose clock is wrong.
+    function hasSaneTimes() {
+      let data = request.resource.data;
+      return data.ts > request.time - duration.value(90, 'd')
+        && data.ts < request.time + duration.value(2, 'd')
+        && data.expireAt < request.time + duration.value(93, 'd');
+    }
+
     function keepsOwner() {
       return !request.resource.data.diff(resource.data).affectedKeys()
         .hasAny(['accountId', 'identity']);
@@ -348,26 +381,32 @@ service cloud.firestore {
 
     match /events/{eventId} {
       allow read: if isAdmin();
-      allow create: if eventId.matches('^[0-9a-f]{32}$') && isValidEvent();
+      allow create: if eventId.matches('^[0-9a-f]{32}$') && isValidEvent()
+        && hasSaneTimes();
     }
 
     match /profiles/{profileId} {
       allow read: if isAdmin();
       allow create: if isValidProfile(profileId);
-      allow update: if isValidProfile(profileId) && keepsOwner();
+      allow update: if isValidProfile(profileId) && keepsOwner()
+        && keepsProfile();
     }
 
     match /identities/{key} {
       allow read: if isAdmin();
       allow create: if isValidIdentity(key);
-      allow update: if isValidIdentity(key) && keepsOwner();
+      allow update: if isValidIdentity(key) && keepsOwner()
+        && growsByOne('anonIds');
     }
 
     // An anonymous ID can be linked to one user only.
     match /anon/{anonId} {
       allow read: if isAdmin();
       allow create: if isValidAnonLink(anonId);
-      allow update: if isValidAnonLink(anonId) && keepsOwner();
+      // Signing in again only refreshes the time.
+      allow update: if isValidAnonLink(anonId)
+        && request.resource.data.diff(resource.data).affectedKeys()
+             .hasOnly(['linkedAt']);
     }
   }
 }
