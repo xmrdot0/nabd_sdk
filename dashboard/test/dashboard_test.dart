@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nabd_dashboard/data/admin_repository.dart';
 import 'package:nabd_dashboard/data/models.dart';
@@ -76,6 +77,23 @@ class FakeRepository implements AdminRepository {
           (accountId == null || accountId == event.accountId))
         event,
     ]);
+  }
+
+  /// What analytics reads; each test can set its own.
+  List<EventItem> history = [];
+  int historyReads = 0;
+
+  @override
+  Future<List<EventItem>> eventsSince(
+    DateTime since, {
+    String? accountId,
+    required int limit,
+  }) async {
+    historyReads++;
+    return [
+      for (final e in history)
+        if (accountId == null || e.accountId == accountId) e,
+    ];
   }
 
   @override
@@ -657,5 +675,74 @@ void main() {
     expect(profile.location, isNull);
     expect(odd.device.rows, isEmpty);
     expect(odd.device.summary, '?');
+  });
+
+  testWidgets('analytics: trends, funnel, retention, breakdown, export', (
+    tester,
+  ) async {
+    final today = DateTime.now();
+    EventItem at(String name, int daysAgo, String user) => EventItem(
+      id: '$name$daysAgo$user',
+      accountId: 'ACC-SHOP',
+      type: 'event',
+      name: name,
+      profileId: user,
+      anonId: user,
+      ts: DateTime(today.year, today.month, today.day - daysAgo, 0, daysAgo),
+      device: const DeviceDetails(os: 'android'),
+    );
+    final repository = FakeRepository()
+      ..history = [
+        at('App Launched', 3, 'a'),
+        at('App Launched', 2, 'a'),
+        at('App Launched', 3, 'b'),
+        at('Purchased', 2, 'a'),
+      ];
+    // A desktop window: the lists only build what fits.
+    tester.view.physicalSize = const Size(1400, 1000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await open(tester, repository);
+
+    await tester.tap(find.text('Analytics'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('4 events from'), findsOneWidget);
+    expect(find.text('Daily users'), findsOneWidget);
+
+    await tester.tap(find.text('Funnels'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('50.0% went from the first'), findsOneWidget);
+
+    await tester.tap(find.text('Retention'));
+    await tester.pumpAndSettle();
+    expect(find.text('Day 1'), findsOneWidget);
+    expect(find.text('50%'), findsWidgets);
+
+    await tester.tap(find.text('Breakdown'));
+    await tester.pumpAndSettle();
+    expect(find.text('android'), findsOneWidget);
+    expect(find.text('2 users'), findsOneWidget);
+
+    String? copied;
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      SystemChannels.platform,
+      (call) async {
+        if (call.method == 'Clipboard.setData') {
+          copied = (call.arguments as Map)['text'] as String;
+        }
+        return null;
+      },
+    );
+    await tester.tap(find.text('Export CSV'));
+    await tester.pumpAndSettle();
+    expect(find.text('CSV copied.'), findsOneWidget);
+    expect(copied!.split('\r\n'), hasLength(5));
+
+    // Coming back to the page doesn't read the events again.
+    await tester.tap(find.text('Overview'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Analytics'));
+    await tester.pumpAndSettle();
+    expect(repository.historyReads, 1);
   });
 }

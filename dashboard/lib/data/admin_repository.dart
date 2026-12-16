@@ -18,6 +18,13 @@ abstract interface class AdminRepository {
     int limit = 100,
   });
 
+  /// The newest [limit] events from [since] on, read once, for analytics.
+  Future<List<EventItem>> eventsSince(
+    DateTime since, {
+    String? accountId,
+    required int limit,
+  });
+
   /// Newest first, updating live, across all of a user's IDs.
   Stream<List<EventItem>> watchUserEvents(
     List<String> profileIds, {

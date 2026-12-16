@@ -85,6 +85,23 @@ class FirestoreAdminRepository implements AdminRepository {
   }
 
   @override
+  Future<List<EventItem>> eventsSince(
+    DateTime since, {
+    String? accountId,
+    required int limit,
+  }) async {
+    final snapshot = await _inProject(_events, accountId)
+        .where('ts', isGreaterThanOrEqualTo: Timestamp.fromDate(since))
+        .orderBy('ts', descending: true)
+        .limit(limit)
+        .get();
+    return [
+      for (final doc in snapshot.docs)
+        EventItem.fromMap(doc.id, _plain(doc.data())),
+    ];
+  }
+
+  @override
   Stream<List<EventItem>> watchUserEvents(
     List<String> profileIds, {
     int limit = 200,

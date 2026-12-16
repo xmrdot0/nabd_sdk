@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../data/admin_repository.dart';
 import '../data/models.dart';
+import 'analytics_screen.dart';
 import 'campaigns_screen.dart';
 import 'config_screen.dart';
 import 'events_screen.dart';
@@ -28,6 +29,9 @@ class HomeShell extends StatefulWidget {
 class _HomeShellState extends State<HomeShell> {
   int _index = 0;
 
+  /// Kept here, so that switching pages doesn't read the events again.
+  final _analytics = AnalyticsCache();
+
   /// Null shows all projects.
   String? _accountId;
   late Future<List<Project>> _projects = widget.repository.projects();
@@ -51,6 +55,8 @@ class _HomeShellState extends State<HomeShell> {
             selectedIndex: _index,
             onDestinationSelected: (i) => setState(() => _index = i),
             labelType: NavigationRailLabelType.all,
+            // All the destinations don't fit a short window.
+            scrollable: true,
             trailing: IconButton(
               tooltip: 'Sign out',
               onPressed: widget.onSignOut,
@@ -60,6 +66,10 @@ class _HomeShellState extends State<HomeShell> {
               NavigationRailDestination(
                 icon: Icon(Icons.dashboard),
                 label: Text('Overview'),
+              ),
+              NavigationRailDestination(
+                icon: Icon(Icons.insights),
+                label: Text('Analytics'),
               ),
               NavigationRailDestination(
                 icon: Icon(Icons.bolt),
@@ -120,28 +130,33 @@ class _HomeShellState extends State<HomeShell> {
                             projectNames: names,
                             onOpenUser: _openUser,
                           ),
-                          1 => EventsScreen(
+                          1 => AnalyticsScreen(
+                            repository: repository,
+                            accountId: _accountId,
+                            cache: _analytics,
+                          ),
+                          2 => EventsScreen(
                             repository: repository,
                             accountId: _accountId,
                             projectNames: names,
                             onOpenUser: _openUser,
                           ),
-                          2 => UsersScreen(
+                          3 => UsersScreen(
                             repository: repository,
                             accountId: _accountId,
                             projectNames: names,
                             onOpenUser: _openUser,
                           ),
-                          3 => SegmentsScreen(
+                          4 => SegmentsScreen(
                             repository: repository,
                             accountId: _accountId,
                             onOpenUser: _openUser,
                           ),
-                          4 => CampaignsScreen(
+                          5 => CampaignsScreen(
                             repository: repository,
                             accountId: _accountId,
                           ),
-                          5 => PushScreen(
+                          6 => PushScreen(
                             repository: repository,
                             accountId: _accountId,
                           ),
