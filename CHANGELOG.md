@@ -2,6 +2,8 @@
 
 * Internal: the server the SDK talks to is chosen in one place. Nothing changes
   for your app.
+* The example is now a small demo shop: sign-in, events, orders, in-app
+  messages, an inbox, a home banner and a flag.
 
 ## 0.2.0
 
