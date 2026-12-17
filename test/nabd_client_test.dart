@@ -1,6 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nabd_engage/nabd_engage.dart';
-import 'package:nabd_engage/src/backend/firestore_backend.dart';
+import 'package:nabd_engage/src/backend/firebase/firestore_backend.dart';
 import 'package:nabd_engage/src/backend/nabd_backend.dart';
 import 'package:nabd_engage/src/core/device_info.dart';
 import 'package:nabd_engage/src/core/nabd_client.dart';

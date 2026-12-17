@@ -2,22 +2,18 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
-import 'backend/firebase_config.dart';
-import 'backend/firestore_backend.dart';
-import 'backend/firestore_content.dart';
+import 'backend/connect.dart';
 import 'core/device_info.dart';
 import 'core/log.dart';
 import 'core/local_state.dart' show NabdEventLog;
 import 'core/nabd_client.dart';
+import 'core/region.dart';
 import 'core/storage.dart';
 import 'core/validation.dart';
 import 'engage/config.dart';
 import 'engage/engage.dart';
 import 'ui/in_app.dart';
 import 'ui/inbox.dart';
-
-/// Where the data is hosted. Ignored in phase 0, part of the final API.
-enum NabdRegion { ksa, eu }
 
 /// Entry point of the SDK.
 ///
@@ -51,7 +47,7 @@ abstract final class Nabd {
     required String token, // Not verified until there is a server (phase 1).
     NabdRegion region = NabdRegion.ksa,
   }) {
-    return _client ??= _connect(accountId);
+    return _client ??= _connect(accountId, token, region);
   }
 
   /// Identifies the user. Call on login and sign-up only.
@@ -256,7 +252,15 @@ abstract final class Nabd {
     _engage = null;
   }
 
-  static Future<NabdClient?> _connect(String accountId) async {
+  /// Stands in for the real server in tests. Pass null to reset.
+  @visibleForTesting
+  static NabdConnector? connectorForTesting;
+
+  static Future<NabdClient?> _connect(
+    String accountId,
+    String token,
+    NabdRegion region,
+  ) async {
     try {
       if (!isValidAccountId(accountId)) {
         nabdLog(
@@ -265,31 +269,27 @@ abstract final class Nabd {
         );
         return null;
       }
-      final options = nabdFirebaseOptions();
-      if (options == null) {
-        nabdLog('Firebase is not configured, so nothing will be recorded.');
-        return null;
-      }
+      final connect = connectorForTesting ?? connectBackend;
+      final connection = await connect(
+        accountId: accountId,
+        token: token,
+        region: region,
+      );
+      if (connection == null) return null;
       final client = NabdClient(
-        backend: await FirestoreBackend.connect(options, accountId: accountId),
+        backend: connection.backend,
         storage: await PreferencesStorage.load(),
         device: await readDeviceInfo(),
       )..start();
-      final backend = client.backendForEngage;
-      if (backend is FirestoreBackend) {
-        final storage = client.storageForEngage;
-        _engage = NabdEngage(
-          client: client,
-          source: FirestoreContentSource(
-            backend.firestore,
-            accountId: accountId,
-          ),
-          storage: storage,
-          config: NabdConfig(storage, deviceId: client.deviceId),
-          current: _message,
-          actions: _actions,
-        )..start();
-      }
+      final storage = client.storageForEngage;
+      _engage = NabdEngage(
+        client: client,
+        source: connection.content,
+        storage: storage,
+        config: NabdConfig(storage, deviceId: client.deviceId),
+        current: _message,
+        actions: _actions,
+      )..start();
       _watchForeground(client);
       return client;
     } catch (error) {

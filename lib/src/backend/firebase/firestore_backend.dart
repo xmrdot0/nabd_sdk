@@ -6,15 +6,15 @@ import 'package:cloud_firestore_platform_interface/src/method_channel/method_cha
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/foundation.dart';
 
-import '../core/device_info.dart';
-import '../core/log.dart';
-import '../core/record.dart';
-import 'nabd_backend.dart';
+import '../../core/device_info.dart';
+import '../../core/log.dart';
+import '../../core/record.dart';
+import '../../core/version.dart';
+import '../nabd_backend.dart';
 
 /// One document to write. Writes always merge into what is there.
 typedef NabdWrite = ({String path, Map<String, Object?> data});
 
-const _sdkVersion = '0.2.0';
 const _eventLifetime = Duration(days: 90);
 
 /// Writes straight to Firestore. The SDK never reads: the security rules deny
@@ -172,7 +172,7 @@ class FirestoreBackend implements NabdBackend {
               'app': _appFields(record.device),
             'items': ?record.items,
             'session': ?record.session,
-            'sdk': {'name': 'flutter', 'v': _sdkVersion},
+            'sdk': {'name': 'flutter', 'v': nabdSdkVersion},
           },
         ),
       (

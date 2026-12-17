@@ -1,9 +1,9 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 
-import 'admin_repository.dart';
-import 'experiment.dart';
-import 'models.dart';
+import '../admin_repository.dart';
+import '../experiment.dart';
+import '../models.dart';
 
 /// Firestore accepts at most this many values in a `whereIn` filter.
 const maxIdsPerQuery = 30;

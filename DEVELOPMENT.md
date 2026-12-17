@@ -6,10 +6,15 @@
 |---|---|
 | `lib/src/nabd.dart` | Public API |
 | `lib/src/core/` | Identity and validation rules, no Firebase |
-| `lib/src/backend/` | Where records go, and the Firebase config |
+| `lib/src/backend/` | What the SDK needs from a server, and which one it uses |
+| `lib/src/backend/firebase/` | The only SDK code that knows Firebase |
 | `firebase/` | Security rules and indexes |
 | `dashboard/` | Admin dashboard (Flutter web) |
 | `example/` | Small app for trying the SDK |
+
+Firebase is temporary. Add a feature to an interface first, then to the
+Firebase version, and note in [BACKEND.md](BACKEND.md) what the next server
+must do for it.
 
 ## Install without pub.dev
 

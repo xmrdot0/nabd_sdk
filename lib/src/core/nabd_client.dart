@@ -41,8 +41,7 @@ class NabdClient {
 
   final NabdDeviceInfo device;
 
-  /// For the engagement layer, which shares this client's backend and storage.
-  NabdBackend get backendForEngage => _backend;
+  /// For the engagement layer, which shares this client's storage.
   NabdStorage get storageForEngage => _storage;
 
   late String _anonId;

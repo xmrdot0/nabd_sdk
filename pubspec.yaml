@@ -1,10 +1,10 @@
 name: nabd_engage
 description: "Customer engagement SDK for Flutter: identify your users and record what they do in your Android and iOS app."
-version: 0.2.0
+version: 0.2.1
 
 # Firebase client keys are meant to ship inside apps.
 false_secrets:
-  - /lib/src/backend/firebase_config.dart
+  - /lib/src/backend/firebase/firebase_config.dart
 
 environment:
   sdk: ^3.12.2
@@ -24,6 +24,7 @@ dev_dependencies:
   flutter_test:
     sdk: flutter
   flutter_lints: ^6.0.0
+  shared_preferences_platform_interface: ^2.4.1
 
 # For information on the generic Dart part of this file, see the
 # following page: https://dart.dev/tools/pub/pubspec

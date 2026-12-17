@@ -1,10 +1,11 @@
-import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
+
+import '../data/auth.dart';
 
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key, required this.auth});
 
-  final FirebaseAuth auth;
+  final AdminAuth auth;
 
   @override
   State<LoginScreen> createState() => _LoginScreenState();
@@ -32,18 +33,12 @@ class _LoginScreenState extends State<LoginScreen> {
       final email = _email.text.trim();
       final password = _password.text;
       if (create) {
-        await widget.auth.createUserWithEmailAndPassword(
-          email: email,
-          password: password,
-        );
+        await widget.auth.createAccount(email, password);
       } else {
-        await widget.auth.signInWithEmailAndPassword(
-          email: email,
-          password: password,
-        );
+        await widget.auth.signIn(email, password);
       }
-    } on FirebaseAuthException catch (e) {
-      if (mounted) setState(() => _error = e.message ?? e.code);
+    } on AuthFailure catch (failure) {
+      if (mounted) setState(() => _error = failure.message);
     } finally {
       if (mounted) setState(() => _busy = false);
     }

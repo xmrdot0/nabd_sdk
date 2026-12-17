@@ -1,7 +1,7 @@
-import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 
 import '../data/admin_repository.dart';
+import '../data/auth.dart';
 import '../data/models.dart';
 import 'home_shell.dart';
 import 'login_screen.dart';
@@ -12,7 +12,7 @@ import 'login_screen.dart';
 class AuthGate extends StatefulWidget {
   const AuthGate({super.key, required this.auth, required this.repository});
 
-  final FirebaseAuth auth;
+  final AdminAuth auth;
   final AdminRepository repository;
 
   @override
@@ -20,11 +20,11 @@ class AuthGate extends StatefulWidget {
 }
 
 class _AuthGateState extends State<AuthGate> {
-  late final Stream<User?> _users = widget.auth.authStateChanges();
+  late final Stream<String?> _users = widget.auth.userId;
 
   @override
   Widget build(BuildContext context) {
-    return StreamBuilder<User?>(
+    return StreamBuilder<String?>(
       stream: _users,
       builder: (context, snapshot) {
         if (snapshot.connectionState == ConnectionState.waiting) {
@@ -32,11 +32,11 @@ class _AuthGateState extends State<AuthGate> {
             body: Center(child: CircularProgressIndicator()),
           );
         }
-        final user = snapshot.data;
-        if (user == null) return LoginScreen(auth: widget.auth);
+        final uid = snapshot.data;
+        if (uid == null) return LoginScreen(auth: widget.auth);
         return AdminGate(
-          key: ValueKey(user.uid),
-          uid: user.uid,
+          key: ValueKey(uid),
+          uid: uid,
           repository: widget.repository,
           onSignOut: widget.auth.signOut,
         );

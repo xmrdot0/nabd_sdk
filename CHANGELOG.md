@@ -1,3 +1,8 @@
+## 0.2.1
+
+* Internal: the server the SDK talks to is chosen in one place. Nothing changes
+  for your app.
+
 ## 0.2.0
 
 * A user's stored ID now includes the account ID, so two apps can use the same

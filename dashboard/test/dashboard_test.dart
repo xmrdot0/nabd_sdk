@@ -1,7 +1,10 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nabd_dashboard/data/admin_repository.dart';
+import 'package:nabd_dashboard/data/auth.dart';
 import 'package:nabd_dashboard/data/experiment.dart';
 import 'package:nabd_dashboard/data/models.dart';
 import 'package:nabd_dashboard/data/rules.dart';
@@ -251,7 +254,57 @@ class FakeRepository implements AdminRepository {
   ]);
 }
 
+class FakeAuth implements AdminAuth {
+  final _changes = StreamController<String?>.broadcast();
+  String? _current;
+
+  @override
+  Stream<String?> get userId async* {
+    yield _current;
+    yield* _changes.stream;
+  }
+
+  @override
+  Future<void> signIn(String email, String password) async {
+    if (password != 'right') throw const AuthFailure('Wrong password.');
+    _changes.add(_current = 'uid-123');
+  }
+
+  @override
+  Future<void> createAccount(String email, String password) =>
+      signIn(email, password);
+
+  @override
+  Future<void> signOut() async => _changes.add(_current = null);
+}
+
 void main() {
+  testWidgets('sign in, see the dashboard, sign out', (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: AuthGate(auth: FakeAuth(), repository: FakeRepository()),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final password = find.widgetWithText(TextField, 'Password');
+    final signIn = find.widgetWithText(FilledButton, 'Sign in');
+    await tester.enterText(password, 'wrong');
+    await tester.tap(signIn);
+    await tester.pumpAndSettle();
+    expect(find.text('Wrong password.'), findsOneWidget);
+
+    await tester.enterText(password, 'right');
+    await tester.tap(signIn);
+    await tester.pumpAndSettle();
+    expect(find.text('12'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('Sign out'));
+    await tester.pumpAndSettle();
+    expect(signIn, findsOneWidget);
+    expect(find.text('12'), findsNothing);
+  });
+
   Future<void> open(WidgetTester tester, FakeRepository repository) async {
     await tester.pumpWidget(
       MaterialApp(

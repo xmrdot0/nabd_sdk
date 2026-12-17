@@ -1,6 +1,6 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 
-import '../engage/content_source.dart';
+import '../../engage/content_source.dart';
 
 /// Reads what the dashboard publishes. These collections hold marketing
 /// content only, which the rules let anyone with the app's key read.
